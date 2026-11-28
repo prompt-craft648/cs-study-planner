@@ -6,6 +6,7 @@ import os
 import sqlite3
 import sys
 import tempfile
+from unittest.mock import patch, Mock
 from contextlib import closing
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -145,7 +146,43 @@ def main_lz():
         test_database_lz(db_path)
         test_crud_lz(db_path)
         test_boundaries_lz(db_path, directory)
+        test_fetcher_lz(db_path)
     print('M1 自测全部通过：模型、四表、三科种子、幂等、CRUD、异常兜底与命名规范。')
+
+
+def test_fetcher_lz(db_path):
+    """模拟实时采集、超时、限流和坏响应，验证缓存隔离与推荐差异。"""
+    from core import fetcher
+    assert fetcher.score_resource_quality_lz({'stars': 1000, 'title': 'Python'}, 'Python') > 0
+    assert fetcher.search_all_resources_lz('', db_path=db_path)['items'] == []
+    raw = {'name': 'python-guide', 'html_url': 'https://github.com/example/python-guide',
+           'description': 'Python tutorial', 'stargazers_count': 100, 'topics': ['tutorial'],
+           'pushed_at': '2026-11-28T00:00:00Z'}
+    response = Mock()
+    response.json.return_value = {'items': [raw, raw]}
+    with patch.object(fetcher.requests, 'get', return_value=response) as request:
+        result = fetcher.search_all_resources_lz('Python', db_path=db_path)
+        assert result['source_mode'] == 'live'
+        assert len([item for item in result['items'] if item['url'] == raw['html_url']]) == 1
+        assert request.call_args.kwargs['timeout'] == 8
+        assert 'User-Agent' in request.call_args.kwargs['headers']
+    assert any(item['url'] == raw['html_url'] for item in get_resources_lz(db_path=db_path))
+    for error in (fetcher.requests.Timeout(), fetcher.requests.HTTPError('403')):
+        with patch.object(fetcher.requests, 'get', side_effect=error):
+            result = fetcher.search_all_resources_lz('Python', db_path=db_path)
+            assert result['source_mode'] == 'cache' and result['items']
+    response.json.return_value = {'items': None}
+    with patch.object(fetcher.requests, 'get', return_value=response):
+        assert fetcher.search_all_resources_lz('Python', db_path=db_path)['source_mode'] == 'cache'
+    with patch.object(fetcher.requests, 'get', side_effect=AssertionError('离线模式不得请求网络')):
+        assert fetcher.search_all_resources_lz('MySQL', prefer_live=False, db_path=db_path)['items']
+    nodes = get_knowledge_nodes_lz('Python核心', db_path)
+    weak = fetcher.recommend_resources_lz(nodes[1]['id'], db_path=db_path)
+    advanced = fetcher.recommend_resources_lz(nodes[0]['id'], db_path=db_path)
+    assert weak['strategy'] == '补弱入门推荐'
+    assert advanced['strategy'] == '进阶实战推荐'
+    assert weak['items'][0]['url'] != advanced['items'][0]['url']
+    assert fetcher.recommend_resources_lz(-1, db_path=db_path)['items'] == []
 
 
 if __name__ == '__main__':

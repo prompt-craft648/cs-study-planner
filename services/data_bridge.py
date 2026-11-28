@@ -164,3 +164,59 @@ def load_tasks_zyh(
         pass
 
     return get_mock_plan_zyh(subject, daily_hours)
+
+
+def save_generated_roadmap_zyh(
+    subject: str, nodes: list[dict[str, Any]], db_path: str = DEFAULT_DB_PATH
+) -> list[int]:
+    """将 AI 或离线生成的计算机学科知识点路线持久化写入 SQLite。"""
+    try:
+        from core.database import init_db_lz, save_knowledge_nodes_lz
+
+        init_db_lz(db_path)
+        return save_knowledge_nodes_lz(subject, nodes, db_path=db_path)
+    except Exception:
+        return []
+
+
+def add_local_resource_zyh(resource: dict[str, Any], db_path: str = DEFAULT_DB_PATH) -> int:
+    """将用户导入的本地学习笔记或收藏网页写入 resources 表。"""
+    try:
+        from core.database import init_db_lz, save_resources_lz
+
+        init_db_lz(db_path)
+        return int(save_resources_lz([resource], db_path=db_path))
+    except Exception:
+        return 0
+
+
+def search_resources_bridge_zyh(
+    keyword: str,
+    subject: str = "",
+    limit: int = 15,
+    prefer_live: bool = True,
+    db_path: str = DEFAULT_DB_PATH,
+) -> dict[str, Any]:
+    """聚合检索学习资源：优先调用李政 M2 fetcher，未交付时降级 M1 本地 SQLite 检索。"""
+    try:
+        from core.fetcher import search_all_resources_lz
+
+        result = search_all_resources_lz(
+            keyword=keyword, limit=limit, prefer_live=prefer_live, db_path=db_path
+        )
+        if isinstance(result, dict) and "items" in result:
+            items = result["items"]
+            if subject:
+                filtered = [x for x in items if not x.get("subject") or x.get("subject") == subject]
+                result = dict(result, items=filtered or items)
+            return result
+    except Exception:
+        pass
+
+    items = load_resources_zyh(subject=subject, keyword=keyword, db_path=db_path)
+    return {
+        "ok": True,
+        "source_mode": "sqlite_m1",
+        "message": "当前使用 M1 本地 SQLite 资源库检索（待李政交付 M2 core/fetcher.py 后将自动启用 GitHub 实时抓取与缓存兜底）",
+        "items": items[:limit],
+    }

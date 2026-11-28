@@ -1,12 +1,14 @@
 # -*- coding: utf-8 -*-
 """
 报告导出与系统设置页面（赵殷昊维护）。
-提供学习规划与错题复习报告预览、大模型 API 参数运行时配置以及前后端模块对接自检。
+提供学习规划与错题复习报告预览、大模型 API 参数配置与连通测试，以及后端模块对接自检。
 """
 
 import importlib
 from typing import Any
 import streamlit as st
+
+from services.ai_helper import load_env_config_zyh, test_ai_connection_zyh
 
 
 def check_backend_ready_zyh() -> dict[str, bool]:
@@ -57,8 +59,9 @@ def render_export_settings_page_zyh(
     tasks: list[dict[str, Any]],
     quiz_history: list[dict[str, Any]],
 ) -> None:
-    """渲染报告导出、AI API 配置与后端模块对接检查页面。"""
+    """渲染报告导出、AI API 配置连通测试与后端模块对接检查页面。"""
     st.subheader("报告导出与系统设置")
+    env_cfg = load_env_config_zyh()
 
     col_l, col_r = st.columns(2)
     with col_l:
@@ -78,20 +81,39 @@ def render_export_settings_page_zyh(
     with col_r:
         st.markdown("#### 2. 大模型 API 运行时配置（仅保存在当前会话）")
         with st.form("ai_config_form"):
-            api_key = st.text_input("AI_API_KEY", value=st.session_state.get("ai_api_key", ""), type="password")
+            api_key = st.text_input(
+                "AI_API_KEY",
+                value=st.session_state.get("ai_api_key", env_cfg.get("AI_API_KEY", "")),
+                type="password",
+            )
             base_url = st.text_input(
                 "AI_BASE_URL",
-                value=st.session_state.get("ai_base_url", "https://api.deepseek.com/v1"),
+                value=st.session_state.get("ai_base_url", env_cfg.get("AI_BASE_URL", "https://api.deepseek.com/v1")),
             )
-            model_name = st.text_input("AI_MODEL", value=st.session_state.get("ai_model", "deepseek-chat"))
-            if st.form_submit_button("保存会话配置"):
+            model_name = st.text_input(
+                "AI_MODEL",
+                value=st.session_state.get("ai_model", env_cfg.get("AI_MODEL", "deepseek-chat")),
+            )
+            c_save, c_test = st.columns(2)
+            save_clicked = c_save.form_submit_button("保存会话配置", use_container_width=True)
+            test_clicked = c_test.form_submit_button("测试 API 连接", use_container_width=True)
+
+            if save_clicked or test_clicked:
                 st.session_state["ai_api_key"] = api_key.strip()
                 st.session_state["ai_base_url"] = base_url.strip()
                 st.session_state["ai_model"] = model_name.strip()
-                st.success("已保存到当前会话！未填写 Key 时阶段三会自动启用离线兜底模板。")
+                if save_clicked:
+                    st.success("已保存到当前会话！未填写 Key 时自动启用离线兜底模板。")
+                if test_clicked:
+                    with st.spinner("正在验证 API 连通性..."):
+                        test_res = test_ai_connection_zyh(api_key.strip(), base_url.strip(), model_name.strip())
+                    if test_res.get("ok"):
+                        st.success(test_res.get("message", "连接成功"))
+                    else:
+                        st.warning(test_res.get("message", "未连通，当前将继续走离线兜底"))
 
         st.markdown("#### 3. 后端 `core/` 模块对接状态自检")
         backend_status = check_backend_ready_zyh()
         for mod_name, is_ready in backend_status.items():
-            mark = "已就绪" if is_ready else "待李政交付（当前走 Mock 骨架）"
+            mark = "已就绪" if is_ready else "待李政交付（当前走兜底）"
             st.write(f"- `{mod_name}`：{mark}")

@@ -1,13 +1,15 @@
 # -*- coding: utf-8 -*-
 """
 动态学习规划页面（赵殷昊维护）。
-演示前置依赖排程、每日可用学时调整、三种动态重排场景预览与任务打卡。
+支持 AI 创建任意计算机学科前置依赖路线并写入 SQLite、每日学时调整与动态重排演示。
 """
 
 from datetime import date, timedelta
 from typing import Any
 import streamlit as st
 
+from services.ai_helper import generate_learning_roadmap_zyh
+from services.data_bridge import save_generated_roadmap_zyh
 from services.mock_provider import get_mock_plan_zyh
 from ui.styles import format_task_type_zyh
 
@@ -15,9 +17,52 @@ from ui.styles import format_task_type_zyh
 def render_planner_page_zyh(
     subject: str, nodes: list[dict[str, Any]], tasks: list[dict[str, Any]]
 ) -> None:
-    """渲染动态学习规划与重排交互页面。"""
+    """渲染 AI 新学科路线创建与动态学习规划页面。"""
     st.subheader(f"动态学习规划器 · {subject}")
     st.caption("结合知识点前置依赖与遗忘曲线动态排程，支持学霸加速、卡壳补弱与逾期平滑重排。")
+
+    with st.expander("AI 创建新计算机学科学习路线（支持任意技术方向）"):
+        with st.form("create_roadmap_form"):
+            new_subj = st.text_input("目标学科/技术主题", placeholder="例如：计算机网络、Linux运维、PyTorch深度学习...")
+            new_goal = st.text_input("个人学习目标（可选）", placeholder="例如：3周掌握核心原理并完成期末实战项目")
+            gen_btn = st.form_submit_button("生成并预览路线")
+
+        if gen_btn:
+            if not new_subj.strip():
+                st.warning("请先输入目标学科或技术主题。")
+            else:
+                with st.spinner("正在生成前置依赖学习路线..."):
+                    roadmap_pack = generate_learning_roadmap_zyh(
+                        subject=new_subj.strip(),
+                        goal=new_goal.strip(),
+                        api_key=st.session_state.get("ai_api_key", ""),
+                        base_url=st.session_state.get("ai_base_url", ""),
+                        model=st.session_state.get("ai_model", ""),
+                    )
+                    st.session_state["preview_roadmap"] = {
+                        "subject": new_subj.strip(),
+                        "pack": roadmap_pack,
+                    }
+
+        if "preview_roadmap" in st.session_state:
+            preview = st.session_state["preview_roadmap"]
+            p_subj = preview["subject"]
+            p_pack = preview["pack"]
+            p_nodes = p_pack.get("nodes", [])
+            st.caption(f"预览学科：**{p_subj}** ｜ {p_pack.get('message', '')}")
+            for i, nd in enumerate(p_nodes, start=1):
+                pre = "、".join(nd.get("prerequisites") or []) or "无"
+                st.write(
+                    f"{i}. **{nd.get('name')}**（难度 {nd.get('difficulty')}/5 · {nd.get('estimated_hours')}h · 前置：{pre}）"
+                )
+            if st.button(f"确认将《{p_subj}》写入 SQLite 数据库", type="primary"):
+                saved_ids = save_generated_roadmap_zyh(p_subj, p_nodes)
+                if saved_ids:
+                    st.success(f"已成功写入 {len(saved_ids)} 个知识点到数据库！请在左侧边栏切换选择《{p_subj}》（如未立即出现可点下方刷新）。")
+                    if st.button("刷新学科列表"):
+                        st.rerun()
+                else:
+                    st.error("写入数据库失败，请检查数据库状态。")
 
     ctrl_l, ctrl_r = st.columns([2, 3])
     with ctrl_l:

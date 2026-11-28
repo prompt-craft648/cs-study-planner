@@ -13,7 +13,7 @@ def inject_custom_css_zyh() -> None:
         """
         <style>
         .block-container {
-            padding-top: 1.5rem;
+            padding-top: 4.2rem;
             padding-bottom: 2.5rem;
             max-width: 1180px;
         }

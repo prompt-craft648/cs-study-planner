@@ -20,17 +20,30 @@ def build_retention_figure_zyh(nodes: list[dict[str, Any]]) -> go.Figure:
     if not active_nodes:
         active_nodes = nodes[:2]
 
+    status_styles = {
+        "mastered": ("#16a34a", "solid"),
+        "learning": ("#2563eb", "solid"),
+        "weak": ("#dc2626", "dash"),
+        "pending": ("#94a3b8", "dot"),
+    }
+
     for node in active_nodes[:5]:
         try:
             ef = float(node.get("ef", 2.5))
             interval = int(node.get("interval_days", 1))
-            curve = get_mock_retention_curve_zyh(ef=ef, interval_days=interval, days_ahead=14)
+            status = str(node.get("status", "learning"))
+            last_score = float(node.get("last_score", 0.0) or 0.0)
+            # 区分同参数但不同掌握度的演示节点，避免曲线完全重合
+            eff_ef = max(1.3, ef * 0.65) if status == "weak" or (0 < last_score < 0.6) else ef
+            curve = get_mock_retention_curve_zyh(ef=eff_ef, interval_days=interval, days_ahead=14)
+            color, dash = status_styles.get(status, ("#2563eb", "solid"))
             fig.add_trace(
                 go.Scatter(
                     x=[pt["day"] for pt in curve],
                     y=[pt["retention"] for pt in curve],
                     mode="lines+markers",
-                    name=f"{node.get('name', '知识点')}（{format_node_status_zyh(node.get('status', ''))}）",
+                    line=dict(color=color, width=2.5, dash=dash),
+                    name=f"{node.get('name', '知识点')}（{format_node_status_zyh(status)}）",
                 )
             )
         except (TypeError, ValueError):

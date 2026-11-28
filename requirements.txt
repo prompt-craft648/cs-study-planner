@@ -1,0 +1,6 @@
+requests
+streamlit
+plotly
+pandas
+python-docx
+openai

@@ -1,0 +1,69 @@
+# -*- coding: utf-8 -*-
+"""
+AI 刷题与错题本页面（赵殷昊维护）。
+提供知识点自测交互、即时判卷与 SM-2 参数变化预览，以及历史错题回顾列表。
+"""
+
+from typing import Any
+import streamlit as st
+
+from services.mock_provider import get_mock_sample_questions_zyh
+
+
+def render_quiz_page_zyh(
+    subject: str, nodes: list[dict[str, Any]], quiz_history: list[dict[str, Any]]
+) -> None:
+    """渲染知识点在线自测与错题本页面。"""
+    st.subheader(f"AI 刷题与错题本 · {subject}")
+    tab_quiz, tab_wrong = st.tabs(["在线自测与动态反馈", "历史测验与错题本"])
+
+    with tab_quiz:
+        node_names = [n.get("name", "") for n in nodes] or ["默认知识点"]
+        selected_name = st.selectbox("选择要自测的知识点", node_names, key="quiz_node_select")
+        questions = get_mock_sample_questions_zyh(selected_name)
+
+        with st.form(key=f"quiz_form_{subject}_{selected_name}"):
+            user_answers: dict[int, str] = {}
+            for q in questions:
+                st.markdown(f"**第 {q['id']} 题：{q['question']}**")
+                user_answers[q["id"]] = st.radio(
+                    f"选择第 {q['id']} 题答案",
+                    q["options"],
+                    key=f"q_opt_{subject}_{selected_name}_{q['id']}",
+                    label_visibility="collapsed",
+                )
+            submitted = st.form_submit_button("提交答卷并计算 SM-2 反馈", type="primary")
+
+        if submitted:
+            correct = sum(1 for q in questions if user_answers.get(q["id"]) == q["answer"])
+            total = len(questions)
+            rate = correct / total if total else 0.0
+            st.markdown(f"### 本次得分：**{correct}/{total}**（正确率 **{int(rate * 100)}%**）")
+            if rate < 0.6:
+                st.error("【SM-2 联动预览】正确率低于 60%，复习间隔将重置为 1 天，节点标为薄弱并触发次日补弱重排！")
+            elif rate >= 0.85:
+                st.success("【SM-2 联动预览】表现优秀！熟练度因子上升，复习间隔自动拉长并加速后续学习进度。")
+            else:
+                st.info("【SM-2 联动预览】基本掌握，将按当前 SM-2 曲线安排下一次巩固复习。")
+
+            for q in questions:
+                is_ok = user_answers.get(q["id"]) == q["answer"]
+                flag = "正确" if is_ok else f"错误（正确答案：{q['answer']}）"
+                with st.expander(f"第 {q['id']} 题解析 · {flag}", expanded=not is_ok):
+                    st.write(q["explanation"])
+
+    with tab_wrong:
+        if not quiz_history:
+            st.info("当前学科暂无历史测验记录。")
+            return
+        for rec in quiz_history:
+            score_pct = int(float(rec.get("score_rate", 0)) * 100)
+            header = f"{rec.get('node_name', '')} ｜ 正确率 {score_pct}%（{rec.get('correct_count', 0)}/{rec.get('total_questions', 0)}）｜ {rec.get('created_at', '')}"
+            with st.expander(header):
+                wrongs = rec.get("wrong_details") or []
+                if not wrongs:
+                    st.write("本次测验全对，无错题！")
+                for w in wrongs:
+                    st.markdown(f"- **题目**：{w.get('question', '')}")
+                    st.markdown(f"  - 你的作答：`{w.get('your_answer', '')}` ｜ 正确答案：`{w.get('correct_answer', '')}`")
+                    st.caption(f"  - 解析：{w.get('explanation', '')}")

@@ -1,0 +1,137 @@
+# -*- coding: utf-8 -*-
+"""
+学情总览看板页面（赵殷昊维护）。
+包含核心 KPI 指标、Plotly 艾宾浩斯遗忘曲线图（带 70% 警戒线）、掌握度分布图及知识点图谱表。
+"""
+
+from typing import Any
+import pandas as pd
+import plotly.graph_objects as go
+import streamlit as st
+
+from services.mock_provider import get_mock_retention_curve_zyh
+from ui.styles import format_node_status_zyh
+
+
+def build_retention_figure_zyh(nodes: list[dict[str, Any]]) -> go.Figure:
+    """绘制已学知识点的艾宾浩斯记忆保留率衰减折线图（含 70% 警戒线）。"""
+    fig = go.Figure()
+    active_nodes = [n for n in nodes if n.get("status") != "pending"]
+    if not active_nodes:
+        active_nodes = nodes[:2]
+
+    for node in active_nodes[:5]:
+        try:
+            ef = float(node.get("ef", 2.5))
+            interval = int(node.get("interval_days", 1))
+            curve = get_mock_retention_curve_zyh(ef=ef, interval_days=interval, days_ahead=14)
+            fig.add_trace(
+                go.Scatter(
+                    x=[pt["day"] for pt in curve],
+                    y=[pt["retention"] for pt in curve],
+                    mode="lines+markers",
+                    name=f"{node.get('name', '知识点')}（{format_node_status_zyh(node.get('status', ''))}）",
+                )
+            )
+        except (TypeError, ValueError):
+            continue
+
+    # 70% 记忆保留率警戒线
+    fig.add_hline(
+        y=70,
+        line_dash="dash",
+        line_color="#dc2626",
+        annotation_text="70% 复习警戒线（低于此线自动催学）",
+        annotation_position="top right",
+    )
+    fig.update_layout(
+        title="未来 14 天知识点记忆保留率预测曲线（SM-2 模型）",
+        xaxis_title="距上次复习天数 (天)",
+        yaxis_title="记忆保留率 (%)",
+        yaxis_range=[0, 105],
+        height=370,
+        margin=dict(l=20, r=20, t=50, b=30),
+        legend=dict(orientation="h", yanchor="bottom", y=-0.35),
+    )
+    return fig
+
+
+def build_mastery_figure_zyh(nodes: list[dict[str, Any]]) -> go.Figure:
+    """绘制当前学科各状态知识点数量柱状图。"""
+    order = ["mastered", "learning", "weak", "pending"]
+    counts = {k: 0 for k in order}
+    for n in nodes:
+        st_key = n.get("status", "pending")
+        counts[st_key] = counts.get(st_key, 0) + 1
+
+    labels = [format_node_status_zyh(k) for k in order]
+    values = [counts[k] for k in order]
+    colors = ["#16a34a", "#2563eb", "#dc2626", "#94a3b8"]
+
+    fig = go.Figure(
+        data=[go.Bar(x=labels, y=values, marker_color=colors, text=values, textposition="auto")]
+    )
+    fig.update_layout(
+        title="知识点掌握状态分布",
+        xaxis_title="掌握状态",
+        yaxis_title="知识点数量",
+        height=370,
+        margin=dict(l=20, r=20, t=50, b=30),
+    )
+    return fig
+
+
+def render_dashboard_page_zyh(
+    subject: str,
+    nodes: list[dict[str, Any]],
+    tasks: list[dict[str, Any]],
+    quiz_history: list[dict[str, Any]],
+) -> None:
+    """渲染学情总览看板主页面。"""
+    st.subheader(f"学情总览看板 · {subject}")
+    st.caption("阶段二界面骨架：当前使用与后端接口完全对齐的模拟数据展示，后端 M1~M3 交付后一键切换真实 SQLite 数据。")
+
+    total = len(nodes)
+    mastered_cnt = sum(1 for n in nodes if n.get("status") == "mastered")
+    weak_cnt = sum(1 for n in nodes if n.get("status") == "weak")
+    pending_tasks = sum(1 for t in tasks if not t.get("completed"))
+
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("知识点总数", f"{total} 个")
+    c2.metric("已掌握", f"{mastered_cnt} 个", f"{int(mastered_cnt / total * 100) if total else 0}%")
+    c3.metric("薄弱预警节点", f"{weak_cnt} 个", delta="需优先补弱" if weak_cnt else "状态良好", delta_color="inverse")
+    c4.metric("待完成规划任务", f"{pending_tasks} 项", f"测验记录 {len(quiz_history)} 次")
+
+    st.divider()
+    col_left, col_right = st.columns([3, 2])
+    with col_left:
+        st.plotly_chart(build_retention_figure_zyh(nodes), use_container_width=True)
+    with col_right:
+        st.plotly_chart(build_mastery_figure_zyh(nodes), use_container_width=True)
+
+    # 薄弱节点提醒
+    weak_nodes = [n for n in nodes if n.get("status") == "weak"]
+    if weak_nodes:
+        names = "、".join(n.get("name", "") for n in weak_nodes)
+        st.warning(f"高危遗忘/薄弱提醒：**{names}** 当前掌握度低于 60%，已自动加入优先补弱队列并调整推荐策略。")
+
+    st.markdown("#### 知识点前置图谱与 SM-2 参数明细")
+    if nodes:
+        rows = []
+        for n in nodes:
+            prereq = "、".join(n.get("prerequisites") or []) or "无（起始节点）"
+            rows.append(
+                {
+                    "知识点": n.get("name", ""),
+                    "前置依赖": prereq,
+                    "状态": format_node_status_zyh(n.get("status", "")),
+                    "难度": f"{n.get('difficulty', 1)}/5",
+                    "熟练度(EF)": n.get("ef", 2.5),
+                    "间隔(天)": n.get("interval_days", 1),
+                    "上次正确率": f"{int(float(n.get('last_score', 0)) * 100)}%",
+                    "下次复习日": n.get("next_review_date", "-"),
+                }
+            )
+        st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+    else:
+        st.info("当前学科暂无知识点，请先生成或导入学习路线。")

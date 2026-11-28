@@ -6,12 +6,13 @@
 
 import streamlit as st
 
-from services.mock_provider import (
-    get_demo_subjects_zyh,
-    get_mock_nodes_zyh,
-    get_mock_plan_zyh,
-    get_mock_quiz_history_zyh,
-    get_mock_resources_zyh,
+from services.data_bridge import (
+    ensure_backend_db_zyh,
+    load_nodes_zyh,
+    load_quiz_history_zyh,
+    load_resources_zyh,
+    load_subjects_zyh,
+    load_tasks_zyh,
 )
 from ui.dashboard import render_dashboard_page_zyh
 from ui.export_view import render_export_settings_page_zyh
@@ -21,31 +22,27 @@ from ui.resources_view import render_resources_page_zyh
 from ui.styles import inject_custom_css_zyh
 
 
-def init_session_state_zyh() -> None:
-    """初始化阶段二界面所需的会话级模拟数据，避免页面切换丢失状态。"""
-    subjects = get_demo_subjects_zyh()
+def init_session_state_zyh() -> tuple[list[str], bool]:
+    """初始化后端数据库、学科列表与会话级动态日程状态。"""
+    ensure_backend_db_zyh()
+    subjects, db_connected = load_subjects_zyh()
+
     if "daily_hours" not in st.session_state:
         st.session_state["daily_hours"] = 2.0
-    if "mock_nodes" not in st.session_state:
-        st.session_state["mock_nodes"] = {s: get_mock_nodes_zyh(s) for s in subjects}
-    if "mock_resources" not in st.session_state:
-        st.session_state["mock_resources"] = {s: get_mock_resources_zyh(subject=s) for s in subjects}
     if "mock_tasks" not in st.session_state:
         st.session_state["mock_tasks"] = {
-            s: get_mock_plan_zyh(s, st.session_state["daily_hours"]) for s in subjects
+            s: load_tasks_zyh(s, st.session_state["daily_hours"]) for s in subjects
         }
-    if "mock_quiz_history" not in st.session_state:
-        st.session_state["mock_quiz_history"] = {s: get_mock_quiz_history_zyh(s) for s in subjects}
+    return subjects, db_connected
 
 
-def render_sidebar_zyh() -> tuple[str, str]:
+def render_sidebar_zyh(subjects: list[str], db_connected: bool) -> tuple[str, str]:
     """渲染左侧导航栏并返回当前选择的学科与页面名称。"""
     with st.sidebar:
         st.title("CS-Planner")
         st.caption("工科多源学习资源与动态规划助手")
         st.divider()
 
-        subjects = get_demo_subjects_zyh()
         subject = st.selectbox("当前学习学科", subjects, key="sidebar_subject")
 
         pages = [
@@ -58,7 +55,8 @@ def render_sidebar_zyh() -> tuple[str, str]:
         page = st.radio("功能导航", pages, key="sidebar_page")
 
         st.divider()
-        st.caption("运行模式：阶段二前端骨架（Mock 数据）")
+        mode_text = "已连接真实 SQLite 数据库（M1）" if db_connected else "离线 Mock 模拟模式"
+        st.caption(f"运行模式：{mode_text}")
         st.caption("成员：赵殷昊 (_zyh) · 李政 (_lz)")
     return subject, page
 
@@ -71,23 +69,27 @@ def main_zyh() -> None:
         initial_sidebar_state="expanded",
     )
     inject_custom_css_zyh()
-    init_session_state_zyh()
-    subject, page = render_sidebar_zyh()
+    subjects, db_connected = init_session_state_zyh()
+    subject, page = render_sidebar_zyh(subjects, db_connected)
 
-    nodes = st.session_state["mock_nodes"].get(subject, [])
-    resources = st.session_state["mock_resources"].get(subject, [])
+    nodes = load_nodes_zyh(subject)
+    resources = load_resources_zyh(subject=subject)
+    if subject not in st.session_state["mock_tasks"]:
+        st.session_state["mock_tasks"][subject] = load_tasks_zyh(
+            subject, float(st.session_state.get("daily_hours", 2.0))
+        )
     tasks = st.session_state["mock_tasks"].get(subject, [])
-    quiz_history = st.session_state["mock_quiz_history"].get(subject, [])
+    quiz_history = load_quiz_history_zyh(subject=subject)
 
     try:
         if page == "学情总览看板":
-            render_dashboard_page_zyh(subject, nodes, tasks, quiz_history)
+            render_dashboard_page_zyh(subject, nodes, tasks, quiz_history, db_connected=db_connected)
         elif page == "多源资源库":
-            render_resources_page_zyh(subject, resources)
+            render_resources_page_zyh(subject, resources, db_connected=db_connected)
         elif page == "动态学习规划":
             render_planner_page_zyh(subject, nodes, tasks)
         elif page == "AI 刷题与错题本":
-            render_quiz_page_zyh(subject, nodes, quiz_history)
+            render_quiz_page_zyh(subject, nodes, quiz_history, db_connected=db_connected)
         elif page == "报告导出与设置":
             render_export_settings_page_zyh(subject, nodes, tasks, quiz_history)
     except Exception as exc:

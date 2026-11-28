@@ -7,11 +7,18 @@
 from typing import Any
 import streamlit as st
 
+from services.data_bridge import persist_resource_note_zyh
 
-def render_resources_page_zyh(subject: str, resources: list[dict[str, Any]]) -> None:
+
+def render_resources_page_zyh(
+    subject: str, resources: list[dict[str, Any]], db_connected: bool = False
+) -> None:
     """渲染多源计算机学习资源检索与管理页面。"""
     st.subheader(f"多源学习资源库 · {subject}")
-    st.info("当前数据源模式：`MOCK 模拟联调模式`（阶段三接入李政 `fetcher.py` 后将自动切换 GitHub 实时抓取 / 断网 SQLite 缓存兜底）。")
+    if db_connected:
+        st.info("当前数据源：`SQLite 本地精选库（M1 已接通，状态与笔记可真实持久化）`；待阶段三接入 `core/fetcher.py` 后支持 GitHub 实时检索。")
+    else:
+        st.info("当前数据源模式：`MOCK 模拟联调模式`（阶段三接入李政 `fetcher.py` 后将自动切换 GitHub 实时抓取 / 断网 SQLite 缓存兜底）。")
 
     col1, col2, col3 = st.columns([3, 1.5, 1.5])
     with col1:
@@ -66,16 +73,23 @@ def render_resources_page_zyh(subject: str, resources: list[dict[str, Any]]) -> 
                 )
                 item["status"] = new_status
 
-            note_col, btn_col = st.columns([4, 1.2])
+            note_col, save_col, btn_col = st.columns([3.2, 1.1, 1.2])
             with note_col:
                 new_note = st.text_input(
                     "学习笔记",
                     value=item.get("notes", ""),
-                    key=f"res_note_{item.get('id', idx)}",
+                    key=f"res_note_{subject}_{item.get('id', idx)}_{idx}",
                     label_visibility="collapsed",
                     placeholder="记录学习重点或卡壳笔记...",
                 )
                 item["notes"] = new_note
+            with save_col:
+                if st.button("保存笔记", key=f"res_save_{subject}_{item.get('id', idx)}_{idx}", use_container_width=True):
+                    res_id = item.get("id")
+                    if db_connected and isinstance(res_id, int) and persist_resource_note_zyh(res_id, new_status, new_note):
+                        st.success("已保存至 SQLite")
+                    else:
+                        st.warning("当前为模拟数据或保存失败，未写入数据库。")
             with btn_col:
-                if st.button("AI 中文导读", key=f"res_ai_{item.get('id', idx)}", use_container_width=True):
+                if st.button("AI 中文导读", key=f"res_ai_{subject}_{item.get('id', idx)}_{idx}", use_container_width=True):
                     st.toast("阶段三接入 `services/ai_helper.py` 后将自动生成该仓库 README 中文导读与学习顺序！")

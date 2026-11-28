@@ -86,10 +86,14 @@ def render_dashboard_page_zyh(
     nodes: list[dict[str, Any]],
     tasks: list[dict[str, Any]],
     quiz_history: list[dict[str, Any]],
+    db_connected: bool = False,
 ) -> None:
     """渲染学情总览看板主页面。"""
     st.subheader(f"学情总览看板 · {subject}")
-    st.caption("阶段二界面骨架：当前使用与后端接口完全对齐的模拟数据展示，后端 M1~M3 交付后一键切换真实 SQLite 数据。")
+    if db_connected:
+        st.caption("已连接李政 M1 真实 SQLite 数据库（`data/study_planner.db`），实时展示知识点图谱、日程与测验记录。")
+    else:
+        st.caption("当前使用与后端接口对齐的离线模拟数据展示，连接 SQLite 数据库后将自动切换真实数据。")
 
     total = len(nodes)
     mastered_cnt = sum(1 for n in nodes if n.get("status") == "mastered")

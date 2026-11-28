@@ -7,11 +7,15 @@ AI 刷题与错题本页面（赵殷昊维护）。
 from typing import Any
 import streamlit as st
 
+from services.data_bridge import persist_quiz_attempt_zyh
 from services.mock_provider import get_mock_sample_questions_zyh
 
 
 def render_quiz_page_zyh(
-    subject: str, nodes: list[dict[str, Any]], quiz_history: list[dict[str, Any]]
+    subject: str,
+    nodes: list[dict[str, Any]],
+    quiz_history: list[dict[str, Any]],
+    db_connected: bool = False,
 ) -> None:
     """渲染知识点在线自测与错题本页面。"""
     st.subheader(f"AI 刷题与错题本 · {subject}")
@@ -20,6 +24,7 @@ def render_quiz_page_zyh(
     with tab_quiz:
         node_names = [n.get("name", "") for n in nodes] or ["默认知识点"]
         selected_name = st.selectbox("选择要自测的知识点", node_names, key="quiz_node_select")
+        selected_node = next((n for n in nodes if n.get("name") == selected_name), None)
         questions = get_mock_sample_questions_zyh(selected_name)
 
         with st.form(key=f"quiz_form_{subject}_{selected_name}"):
@@ -38,7 +43,28 @@ def render_quiz_page_zyh(
             correct = sum(1 for q in questions if user_answers.get(q["id"]) == q["answer"])
             total = len(questions)
             rate = correct / total if total else 0.0
+            wrong_details: list[dict[str, str]] = []
+            for q in questions:
+                ans = user_answers.get(q["id"], "")
+                if ans != q["answer"]:
+                    wrong_details.append(
+                        {
+                            "question": q["question"],
+                            "your_answer": ans,
+                            "answer": ans,
+                            "correct_answer": q["answer"],
+                            "explanation": q["explanation"],
+                        }
+                    )
+
             st.markdown(f"### 本次得分：**{correct}/{total}**（正确率 **{int(rate * 100)}%**）")
+            if db_connected and selected_node and isinstance(selected_node.get("id"), int):
+                rec_id = persist_quiz_attempt_zyh(
+                    selected_node["id"], rate, total, correct, wrong_details
+                )
+                if rec_id > 0:
+                    st.caption(f"测验记录已真实写入 SQLite 数据库（记录 ID={rec_id}），刷新或切至「历史测验与错题本」即可查看。")
+
             if rate < 0.6:
                 st.error("【SM-2 联动预览】正确率低于 60%，复习间隔将重置为 1 天，节点标为薄弱并触发次日补弱重排！")
             elif rate >= 0.85:
@@ -64,6 +90,7 @@ def render_quiz_page_zyh(
                 if not wrongs:
                     st.write("本次测验全对，无错题！")
                 for w in wrongs:
+                    user_ans = w.get("your_answer") or w.get("answer", "")
                     st.markdown(f"- **题目**：{w.get('question', '')}")
-                    st.markdown(f"  - 你的作答：`{w.get('your_answer', '')}` ｜ 正确答案：`{w.get('correct_answer', '')}`")
+                    st.markdown(f"  - 你的作答：`{user_ans}` ｜ 正确答案：`{w.get('correct_answer', '')}`")
                     st.caption(f"  - 解析：{w.get('explanation', '')}")

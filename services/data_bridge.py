@@ -1,0 +1,166 @@
+# -*- coding: utf-8 -*-
+"""
+前后端数据桥接层（赵殷昊维护）。
+统一封装对李政 core/ 模块的调用；当某些后端阶段模块尚未交付或发生异常时，
+优雅降级至 SQLite 只读兜底或 services/mock_provider.py 模拟数据。
+所有自定义函数严格以 _zyh 结尾。
+"""
+
+from contextlib import closing
+import os
+import sqlite3
+from typing import Any
+
+from services.mock_provider import (
+    get_demo_subjects_zyh,
+    get_mock_nodes_zyh,
+    get_mock_plan_zyh,
+    get_mock_quiz_history_zyh,
+    get_mock_resources_zyh,
+)
+
+DEFAULT_DB_PATH = "data/study_planner.db"
+
+
+def ensure_backend_db_zyh(db_path: str = DEFAULT_DB_PATH) -> bool:
+    """初始化后端 SQLite 数据库与演示种子数据，返回是否已就绪。"""
+    try:
+        from core.database import init_db_lz
+
+        return bool(init_db_lz(db_path))
+    except Exception:
+        return False
+
+
+def load_subjects_zyh(db_path: str = DEFAULT_DB_PATH) -> tuple[list[str], bool]:
+    """加载学科列表及数据库连接状态，返回 (subjects, is_db_connected)。"""
+    try:
+        from core.database import get_knowledge_nodes_lz
+
+        nodes = get_knowledge_nodes_lz(db_path=db_path)
+        subjects: list[str] = []
+        for node in nodes:
+            subj = str(node.get("subject", "")).strip()
+            if subj and subj not in subjects:
+                subjects.append(subj)
+        if subjects:
+            return subjects, True
+    except Exception:
+        pass
+    return get_demo_subjects_zyh(), False
+
+
+def load_nodes_zyh(subject: str, db_path: str = DEFAULT_DB_PATH) -> list[dict[str, Any]]:
+    """加载指定学科的知识点图谱列表，异常时降级到 Mock 数据。"""
+    try:
+        from core.database import get_knowledge_nodes_lz
+
+        rows = get_knowledge_nodes_lz(subject=subject, db_path=db_path)
+        if rows:
+            return rows
+    except Exception:
+        pass
+    return get_mock_nodes_zyh(subject)
+
+
+def load_resources_zyh(
+    subject: str = "",
+    status: str = "",
+    keyword: str = "",
+    db_path: str = DEFAULT_DB_PATH,
+) -> list[dict[str, Any]]:
+    """从后端数据库加载多源学习资源，失败或未初始化时降级到 Mock 数据。"""
+    try:
+        from core.database import get_resources_lz
+
+        rows = get_resources_lz(subject=subject, status=status, keyword=keyword, db_path=db_path)
+        if rows or subject or status or keyword:
+            return rows
+    except Exception:
+        pass
+    return get_mock_resources_zyh(subject=subject, status=status, keyword=keyword)
+
+
+def persist_resource_note_zyh(
+    resource_id: int,
+    status: str,
+    notes: str,
+    db_path: str = DEFAULT_DB_PATH,
+) -> bool:
+    """将资源的学习状态与个人笔记持久化保存到 SQLite。"""
+    try:
+        from core.database import update_resource_note_lz
+
+        return bool(update_resource_note_lz(int(resource_id), status, notes, db_path=db_path))
+    except Exception:
+        return False
+
+
+def load_quiz_history_zyh(
+    subject: str = "", db_path: str = DEFAULT_DB_PATH
+) -> list[dict[str, Any]]:
+    """查询指定学科的历史测验与错题记录。"""
+    try:
+        from core.database import get_quiz_history_lz
+
+        rows = get_quiz_history_lz(subject=subject, db_path=db_path)
+        if rows or ensure_backend_db_zyh(db_path):
+            return rows
+    except Exception:
+        pass
+    return get_mock_quiz_history_zyh(subject)
+
+
+def persist_quiz_attempt_zyh(
+    node_id: int,
+    score_rate: float,
+    total_q: int,
+    correct_q: int,
+    wrong_details: list[dict[str, Any]],
+    db_path: str = DEFAULT_DB_PATH,
+) -> int:
+    """将前端一次在线自测结果写入 quiz_records 表，失败返回 0。"""
+    try:
+        from core.database import save_quiz_record_lz
+
+        return int(
+            save_quiz_record_lz(
+                int(node_id),
+                float(score_rate),
+                int(total_q),
+                int(correct_q),
+                wrong_details,
+                db_path=db_path,
+            )
+        )
+    except Exception:
+        return 0
+
+
+def load_tasks_zyh(
+    subject: str, daily_hours: float = 2.0, db_path: str = DEFAULT_DB_PATH
+) -> list[dict[str, Any]]:
+    """加载指定学科动态学习日程：优先 core.planner，其次只读 SQLite，最后 Mock 兜底。"""
+    try:
+        from core.planner import get_study_plan_lz
+
+        rows = get_study_plan_lz(subject, db_path=db_path)
+        if rows:
+            return rows
+    except Exception:
+        pass
+
+    try:
+        if os.path.exists(db_path):
+            with closing(sqlite3.connect(db_path, timeout=5)) as conn:
+                conn.row_factory = sqlite3.Row
+                rows = conn.execute(
+                    "SELECT * FROM daily_tasks WHERE subject=? ORDER BY plan_date ASC, priority ASC, id ASC",
+                    (subject,),
+                ).fetchall()
+                if rows:
+                    return [dict(r) for r in rows]
+    except Exception:
+        pass
+
+    return get_mock_plan_zyh(subject, daily_hours)

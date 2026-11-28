@@ -1,0 +1,152 @@
+"""M1 接口自测：运行 python tests/test_core_lz.py，不接触实际学习数据库。"""
+
+import ast
+import json
+import os
+import sqlite3
+import sys
+import tempfile
+from contextlib import closing
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from core import (
+    Resource, KnowledgeNode, DailyTask, QuizRecord, init_db_lz, seed_demo_data_lz,
+    save_resources_lz, get_resources_lz, update_resource_note_lz,
+    save_knowledge_nodes_lz, get_knowledge_nodes_lz,
+    save_quiz_record_lz, get_quiz_history_lz,
+)
+
+
+def test_models_lz():
+    """验证四个数据类与独立的可变默认值。"""
+    for model in (Resource, KnowledgeNode, DailyTask, QuizRecord):
+        assert isinstance(model().to_dict_lz(), dict)
+    first, second = Resource(), Resource()
+    first.tags.append('测试')
+    assert second.tags == []
+    copy = first.to_dict_lz()
+    copy['tags'].clear()
+    assert first.tags == ['测试']
+
+
+def test_database_lz(db_path):
+    """验证建表、种子数据、依赖完整性及重复初始化不改写学情。"""
+    assert init_db_lz(db_path)
+    with closing(sqlite3.connect(db_path)) as connection:
+        names = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        assert names == {'resources', 'knowledge_nodes', 'daily_tasks', 'quiz_records'}
+        for model, table in ((Resource, 'resources'), (KnowledgeNode, 'knowledge_nodes'),
+                             (DailyTask, 'daily_tasks'), (QuizRecord, 'quiz_records')):
+            fields = {row[1] for row in connection.execute(f'PRAGMA table_info({table})')}
+            assert fields == set(model().to_dict_lz()), table
+    nodes = get_knowledge_nodes_lz(db_path=db_path)
+    assert len(nodes) == 21
+    for subject in ('Python核心', '数据结构', 'MySQL'):
+        selected = get_knowledge_nodes_lz(subject, db_path)
+        assert len(selected) == 7
+        names = {node['name'] for node in selected}
+        assert all(set(node['prerequisites']) <= names for node in selected)
+    assert len(get_resources_lz(db_path=db_path)) == 9
+    assert len(get_quiz_history_lz(db_path=db_path)) == 9
+    assert init_db_lz(db_path)
+    assert all(value == 0 for value in seed_demo_data_lz(db_path).values())
+    assert len(get_knowledge_nodes_lz(db_path=db_path)) == 21
+
+
+def test_crud_lz(db_path):
+    """验证筛选、去重更新、笔记保留、节点更新及测验关联。"""
+    item = {'title': '中文测试资源', 'url': 'https://example.invalid/test', 'subject': '测试科目',
+            'tags': ['入门', 'guide'], 'quality_score': 99}
+    assert save_resources_lz([item], db_path) == 1
+    resource = get_resources_lz('测试科目', keyword='中文', db_path=db_path)[0]
+    assert resource['tags'] == ['入门', 'guide']
+    assert update_resource_note_lz(resource['id'], 'learning', '中文笔记', db_path)
+    assert save_resources_lz([dict(item, title='更新标题', quality_score=100)], db_path) == 1
+    resource = get_resources_lz('测试科目', 'learning', '更新', db_path)[0]
+    assert resource['notes'] == '中文笔记'
+    assert len(get_resources_lz('测试科目', db_path=db_path)) == 1
+    assert not update_resource_note_lz(resource['id'], 'invalid', '', db_path)
+    assert not update_resource_note_lz(-1, 'todo', '', db_path)
+    assert get_resources_lz(keyword="' OR 1=1 --", db_path=db_path) == []
+    ids = save_knowledge_nodes_lz('测试科目', [{'name': '基础', 'status': 'weak', 'last_score': 0.4},
+                                                    {'name': '进阶', 'prerequisites': ['基础']}], db_path)
+    assert len(ids) == 2
+    assert save_knowledge_nodes_lz('测试科目', [{'name': '基础', 'description': '补充说明'}], db_path) == ids[:1]
+    node = get_knowledge_nodes_lz('测试科目', db_path)[0]
+    assert node['status'] == 'weak' and node['last_score'] == 0.4
+    details = [{'question': '中文题目', 'answer': 'A', 'correct_answer': 'B'}]
+    first = save_quiz_record_lz(ids[0], 0.4, 10, 4, details, db_path)
+    second = save_quiz_record_lz(ids[0], 0.8, 10, 8, [], db_path)
+    assert first > 0 and second > first
+    history = get_quiz_history_lz('测试科目', ids[0], db_path)
+    assert [row['id'] for row in history] == [second, first]
+    assert history[1]['wrong_details'] == details and history[0]['node_name'] == '基础'
+    assert get_quiz_history_lz('不存在', db_path=db_path) == []
+    assert all(value == 0 for value in seed_demo_data_lz(db_path).values())
+    assert get_knowledge_nodes_lz('测试科目', db_path)[0]['status'] == 'weak'
+
+
+def test_boundaries_lz(db_path, directory):
+    """验证非法输入、损坏 JSON、无效外键及数据库路径错误的兜底。"""
+    assert save_resources_lz(None, db_path) == 0
+    assert save_resources_lz([{}, {'url': 'x', 'title': 'x', 'quality_score': float('nan')}], db_path) == 0
+    assert save_knowledge_nodes_lz('', [], db_path) == []
+    assert save_knowledge_nodes_lz('测试', [{'name': '错误', 'difficulty': 8}], db_path) == []
+    node_id = get_knowledge_nodes_lz(db_path=db_path)[0]['id']
+    for score, total, correct, details in ((-1, 10, 1, []), (1.1, 10, 1, []),
+                                          (0.5, 0, 0, []), (0.5, 2, 3, []),
+                                          (0.5, 2, 1, ['错误']), (True, 2, 1, [])):
+        assert save_quiz_record_lz(node_id, score, total, correct, details, db_path) == 0
+    assert save_quiz_record_lz(-123, 0.5, 2, 1, [], db_path) == 0
+    assert save_quiz_record_lz(None, 0.5, 2, 1, [], db_path) == 0
+    with closing(sqlite3.connect(db_path)) as connection, connection:
+        connection.execute("UPDATE resources SET tags='损坏的JSON' WHERE id=1")
+    assert next(row for row in get_resources_lz(db_path=db_path) if row['id'] == 1)['tags'] == []
+    assert not init_db_lz(directory)
+    assert get_resources_lz(db_path=directory) == []
+    assert get_knowledge_nodes_lz(db_path=directory) == []
+    assert get_quiz_history_lz(db_path=directory) == []
+    assert save_resources_lz([], directory) == 0
+    assert not update_resource_note_lz(1, 'done', '', directory)
+    assert save_quiz_record_lz(1, 1.0, 1, 1, [], directory) == 0
+
+
+def test_conventions_lz():
+    """扫描自定义函数后缀，并确认核心模块未引入 UI 或终端输入。"""
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    for folder in ('core', 'tests'):
+        for filename in os.listdir(os.path.join(root, folder)):
+            if not filename.endswith('.py'):
+                continue
+            with open(os.path.join(root, folder, filename), encoding='utf-8') as stream:
+                tree = ast.parse(stream.read())
+            for node in ast.walk(tree):
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    assert node.name.endswith('_lz') or (node.name.startswith('__') and node.name.endswith('__'))
+                    assert ast.get_docstring(node), node.name
+                if folder == 'core' and isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+                    assert node.func.id != 'input'
+                if folder == 'core' and isinstance(node, (ast.Import, ast.ImportFrom)):
+                    modules = [name.name for name in node.names] if isinstance(node, ast.Import) else [node.module or '']
+                    assert all('streamlit' not in module for module in modules)
+    with open(os.path.join(root, 'data', 'seed_resources.json'), encoding='utf-8') as stream:
+        assert len(json.load(stream)) == 9
+
+
+def main_lz():
+    """在临时数据库运行测试，退出后自动清理全部测试数据。"""
+    test_models_lz()
+    test_conventions_lz()
+    # 放在仓库内，兼容 Windows 沙箱对系统临时目录的访问限制。
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    with tempfile.TemporaryDirectory(prefix='.m1-test-', dir=root) as directory:
+        db_path = os.path.join(directory, 'nested', 'test.db')
+        test_database_lz(db_path)
+        test_crud_lz(db_path)
+        test_boundaries_lz(db_path, directory)
+    print('M1 自测全部通过：模型、四表、三科种子、幂等、CRUD、异常兜底与命名规范。')
+
+
+if __name__ == '__main__':
+    main_lz()

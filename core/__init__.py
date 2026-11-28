@@ -1,5 +1,8 @@
 # -*- coding: utf-8 -*-
-"""
-后端核心模块包（由李政维护）。
-红线提示：本目录下所有自定义函数与类内自定义方法名均须以 `_lz` 结尾（内置魔术方法除外）。
-"""
+"""后端核心模块包（李政维护），所有自定义函数使用 _lz 后缀。"""
+from .models import Resource, KnowledgeNode, DailyTask, QuizRecord
+from .database import (
+    init_db_lz, seed_demo_data_lz, save_resources_lz, get_resources_lz,
+    update_resource_note_lz, save_knowledge_nodes_lz, get_knowledge_nodes_lz,
+    save_quiz_record_lz, get_quiz_history_lz,
+)

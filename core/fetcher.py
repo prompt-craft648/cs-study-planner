@@ -2,6 +2,7 @@
 
 import json
 import math
+import os
 from datetime import datetime, timezone
 
 try:
@@ -11,6 +12,25 @@ except ImportError:
 
 from .database import (DEFAULT_DB, SEED_FILE, init_db_lz, get_resources_lz,
                        save_resources_lz, get_knowledge_nodes_lz)
+
+
+def load_github_token_lz(token=''):
+    """依次读取显式参数、环境变量和项目 .env；不打印、不持久化密钥。"""
+    if isinstance(token, str) and token.strip():
+        return token.strip()
+    configured = os.environ.get('GITHUB_TOKEN', '').strip()
+    if configured:
+        return configured
+    path = os.path.join(os.path.dirname(__file__), '..', '.env')
+    try:
+        with open(path, encoding='utf-8-sig') as stream:
+            for line in stream:
+                key, separator, value = line.strip().partition('=')
+                if separator and key.strip() == 'GITHUB_TOKEN':
+                    return value.strip().strip('\"\'')
+    except (OSError, UnicodeError):
+        pass
+    return ''
 
 
 def normalize_limit_lz(value, default=12):
@@ -90,8 +110,9 @@ def fetch_live_lz(keyword, limit, token, db_path):
         if requests is None:
             raise RuntimeError('未安装 requests')
         headers = {'User-Agent': 'CS-Study-Planner', 'Accept': 'application/vnd.github+json'}
-        if isinstance(token, str) and token.strip():
-            headers['Authorization'] = 'Bearer ' + token.strip()
+        configured_token = load_github_token_lz(token)
+        if configured_token:
+            headers['Authorization'] = 'Bearer ' + configured_token
         response = requests.get('https://api.github.com/search/repositories',
                                 params={'q': keyword, 'sort': 'stars', 'order': 'desc', 'per_page': limit},
                                 headers=headers, timeout=8)

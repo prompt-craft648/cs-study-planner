@@ -153,6 +153,12 @@ def main_lz():
 def test_fetcher_lz(db_path):
     """模拟实时采集、超时、限流和坏响应，验证缓存隔离与推荐差异。"""
     from core import fetcher
+    with patch.dict(os.environ, {'GITHUB_TOKEN': 'test-placeholder'}):
+        assert fetcher.load_github_token_lz() == 'test-placeholder'
+        assert fetcher.load_github_token_lz('explicit-placeholder') == 'explicit-placeholder'
+    with patch.dict(os.environ, {'GITHUB_TOKEN': ''}), patch('builtins.open',
+            return_value=__import__('io').StringIO('GITHUB_TOKEN="file-placeholder"\n')):
+        assert fetcher.load_github_token_lz() == 'file-placeholder'
     assert fetcher.score_resource_quality_lz({'stars': 1000, 'title': 'Python'}, 'Python') > 0
     assert fetcher.search_all_resources_lz('', db_path=db_path)['items'] == []
     raw = {'name': 'python-guide', 'html_url': 'https://github.com/example/python-guide',

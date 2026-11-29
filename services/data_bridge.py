@@ -197,26 +197,39 @@ def search_resources_bridge_zyh(
     prefer_live: bool = True,
     db_path: str = DEFAULT_DB_PATH,
 ) -> dict[str, Any]:
-    """聚合检索学习资源：优先调用李政 M2 fetcher，未交付时降级 M1 本地 SQLite 检索。"""
-    try:
-        from core.fetcher import search_all_resources_lz
+    """聚合检索学习资源：优先调用李政 M2 fetcher，支持任意计算机主题实时抓取与缓存兜底。"""
+    kw = keyword.strip() if isinstance(keyword, str) else ""
+    if kw:
+        try:
+            from core.fetcher import search_all_resources_lz
 
-        result = search_all_resources_lz(
-            keyword=keyword, limit=limit, prefer_live=prefer_live, db_path=db_path
-        )
-        if isinstance(result, dict) and "items" in result:
-            items = result["items"]
-            if subject:
-                filtered = [x for x in items if not x.get("subject") or x.get("subject") == subject]
-                result = dict(result, items=filtered or items)
-            return result
-    except Exception:
-        pass
+            result = search_all_resources_lz(
+                keyword=kw, limit=limit, prefer_live=prefer_live, db_path=db_path
+            )
+            if isinstance(result, dict) and "items" in result:
+                return result
+        except Exception:
+            pass
 
-    items = load_resources_zyh(subject=subject, keyword=keyword, db_path=db_path)
+    items = load_resources_zyh(subject=subject, keyword=kw, db_path=db_path)
     return {
-        "ok": True,
-        "source_mode": "sqlite_m1",
-        "message": "当前使用 M1 本地 SQLite 资源库检索（待李政交付 M2 core/fetcher.py 后将自动启用 GitHub 实时抓取与缓存兜底）",
+        "ok": bool(items),
+        "source_mode": "cache",
+        "message": "当前展示本地 SQLite 精选资源库",
         "items": items[:limit],
     }
+
+
+def load_recommended_resources_zyh(
+    node_id: int, top_k: int = 4, db_path: str = DEFAULT_DB_PATH
+) -> dict[str, Any]:
+    """调用 M2 学情驱动推荐算法，按知识点薄弱/精通状态返回定制资源。"""
+    try:
+        from core.fetcher import recommend_resources_lz
+
+        res = recommend_resources_lz(int(node_id), top_k=int(top_k), db_path=db_path)
+        if isinstance(res, dict) and "items" in res:
+            return res
+    except Exception:
+        pass
+    return {"strategy": "巩固提升推荐", "node_name": "", "items": []}

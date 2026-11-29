@@ -10,6 +10,7 @@
 | 02 | 2026-11-29 | 阶段二：前端骨架与模拟数据层 | 赵殷昊 | 搭建 `.venv` 虚拟环境与 Streamlit 5 大页面交互骨架 | 要求严格对齐 `core/` 4 张表字段构建 Mock 数据层，绘制带 70% 警戒线的 SM-2 曲线，且所有函数严格以 `_zyh` 结尾 | 需避免前端直接写死不兼容字段导致后期与李政数据库接口脱节 | 抽取 `services/mock_provider.py` 严格镜像后端表字段与返回结构，并通过 `ast` 全检确保 `_zyh` 后缀零遗漏、Streamlit 无头启动健康检查通过 |
 | 03 | 2026-11-29 | 复核节点 #1：M1 合并与数据库桥接 | 赵殷昊 | 审查合并李政 M1 模块并接通前端真实 SQLite 数据 | 要求不修改 `core/` 代码，新增 `services/data_bridge.py` 兼容“MySQL”学科名与错题字段差异，异常时优雅降级 | 前端 Mock 曾使用 `MySQL数据库` 与 `your_answer`，而后端种子数据为 `MySQL` 与 `answer` | 改为从 `get_knowledge_nodes_lz` 动态提取学科列表，错题展示兼容 `your_answer`/`answer` 双键，实现资源笔记与测验记录真实持久化并跑通全量测试 |
 | 04 | 2026-11-29 | 阶段三：AI 助学服务与离线兜底 | 赵殷昊 | 实现 README 中文导读、任意计算机学科路线生成、AI 出题与本地资源导入 | 要求 `services/ai_helper.py` 强制输出严格 JSON 校验且兼容 `save_knowledge_nodes_lz` 无环检查，无 Key 时无缝离线兜底 | 大模型输出偶有 Markdown 代码块包裹或前置环路/非法题干导致入库或判卷失败 | 增加 `extract_json_block_zyh`、`normalize_roadmap_nodes_zyh` 强制单向无环前置校验及结构化离线兜底，实测生成的 6 节点路线可一次性写入李政 SQLite 数据库 |
+| 05 | 2026-11-29 | 复核节点 #2：M2 验收合并与对接 | 赵殷昊 | 审查合并李政 M2 `fetcher.py`，接通 GitHub 聚合检索与学情推荐看板 | 要求验证 `core/` 全部 `_lz` 命名与断网降级逻辑，修复前端跨主题检索不被学科名误过滤，并在总览看板展示学情差异化推荐 | 原桥接层对 `search_all_resources_lz` 返回按 `subject` 二次过滤会遮蔽跨方向 GitHub 仓库，且搜索态在点击导读后会重置 | 移除跨主题多余过滤，缓存 `last_search_pack` 保持搜索态，在总览看板新增“学情驱动智能推荐（M2）”视图并跑通全量测试与无头健康检查 |
 
 ## 二、提示词设计规律总结（开发中持续补充）
 

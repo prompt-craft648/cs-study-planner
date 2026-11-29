@@ -9,6 +9,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
+from services.data_bridge import load_recommended_resources_zyh
 from services.mock_provider import get_mock_retention_curve_zyh
 from ui.styles import format_node_status_zyh
 
@@ -131,6 +132,41 @@ def render_dashboard_page_zyh(
     if weak_nodes:
         names = "、".join(n.get("name", "") for n in weak_nodes)
         st.warning(f"高危遗忘/薄弱提醒：**{names}** 当前掌握度低于 60%，已自动加入优先补弱队列并调整推荐策略。")
+
+    st.markdown("#### 学情驱动智能推荐（M2）")
+    if nodes and db_connected:
+        default_idx = next((i for i, n in enumerate(nodes) if n.get("status") == "weak"), 0)
+        node_labels = [f"{n.get('name', '')}（{format_node_status_zyh(n.get('status', ''))}）" for n in nodes]
+        chosen_label = st.selectbox(
+            "选择知识点查看个性化推荐策略（切换薄弱 / 已掌握节点对比差异）",
+            node_labels,
+            index=default_idx,
+            key=f"dash_rec_node_{subject}",
+        )
+        chosen_node = nodes[node_labels.index(chosen_label)]
+        if isinstance(chosen_node.get("id"), int):
+            rec_pack = load_recommended_resources_zyh(chosen_node["id"], top_k=4)
+            strategy = rec_pack.get("strategy", "巩固提升推荐")
+            rec_items = rec_pack.get("items") or []
+            st.caption(f"当前推荐策略：**`{strategy}`**（基于节点「{chosen_node.get('name', '')}」当前学情动态加权排序）")
+            if rec_items:
+                rec_cols = st.columns(2)
+                for idx, item in enumerate(rec_items):
+                    with rec_cols[idx % 2]:
+                        with st.container(border=True):
+                            st.markdown(f"**{item.get('title', '')}**")
+                            tags_str = " ".join(f"`{t}`" for t in (item.get("tags") or []))
+                            st.caption(
+                                f"来源: `{item.get('source', '')}` ｜ 难度: `{item.get('difficulty', '')}` ｜ "
+                                f"质量分: **{item.get('quality_score', 0)}** ｜ {tags_str}"
+                            )
+                            st.write(item.get("description", ""))
+                            if item.get("url"):
+                                st.markdown(f"链接：`{item['url']}`")
+            else:
+                st.info("该学科暂无可推荐资源，可前往「多源资源库」检索 GitHub 或导入资料。")
+    else:
+        st.info("连接真实数据库后将在此展示基于节点掌握度的智能推荐资源。")
 
     st.markdown("#### 知识点前置图谱与 SM-2 参数明细")
     if nodes:

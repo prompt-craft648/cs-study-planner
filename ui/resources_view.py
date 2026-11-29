@@ -80,29 +80,51 @@ def render_resources_page_zyh(
 
     active_items = resources
     mode_msg = (
-        "当前数据源：`SQLite 本地精选库（M1 已接通）`；点击「聚合搜索」可在 M2 交付后自动调用 GitHub 实时检索与缓存兜底。"
+        "当前数据源：`SQLite 本地精选库`；输入任意计算机关键词后点击「聚合搜索」可实时抓取 GitHub 高星仓库，断网或限流时自动切本地缓存。"
         if db_connected
         else "当前数据源模式：`MOCK 模拟联调模式`"
     )
 
-    if trigger_live or kw.strip():
-        res_pack = search_resources_bridge_zyh(keyword=kw.strip(), subject=subject, limit=15, prefer_live=trigger_live)
+    kw_clean = kw.strip()
+    cached_pack = st.session_state.get("last_search_pack")
+    from_search_pack = False
+    if trigger_live:
+        if not kw_clean:
+            st.warning("请先输入计算机学习关键词再点击「聚合搜索」。")
+        else:
+            with st.spinner(f"正在从 GitHub 与本地缓存聚合检索「{kw_clean}」..."):
+                res_pack = search_resources_bridge_zyh(
+                    keyword=kw_clean, subject=subject, limit=15, prefer_live=True
+                )
+            st.session_state["last_search_pack"] = {"keyword": kw_clean, "pack": res_pack}
+            active_items = res_pack.get("items", resources)
+            mode_msg = f"检索模式：`{res_pack.get('source_mode', 'cache')}` ｜ {res_pack.get('message', '')}"
+            from_search_pack = True
+    elif kw_clean:
+        if cached_pack and cached_pack.get("keyword") == kw_clean:
+            res_pack = cached_pack["pack"]
+        else:
+            res_pack = search_resources_bridge_zyh(
+                keyword=kw_clean, subject=subject, limit=15, prefer_live=False
+            )
         active_items = res_pack.get("items", resources)
-        src_mode = res_pack.get("source_mode", "sqlite_m1")
-        mode_msg = f"检索模式：`{src_mode}` ｜ {res_pack.get('message', '')}"
+        mode_msg = f"检索模式：`{res_pack.get('source_mode', 'cache')}` ｜ {res_pack.get('message', '')}"
+        from_search_pack = True
+    else:
+        st.session_state.pop("last_search_pack", None)
 
     st.info(mode_msg)
 
     shown: list[dict[str, Any]] = []
-    kw_lower = kw.strip().lower()
+    terms = kw_clean.lower().split()
     for r in active_items:
         if source_filter != "全部" and r.get("source") != source_filter:
             continue
         if status_filter != "全部" and r.get("status") != status_filter:
             continue
-        if kw_lower:
+        if terms and not from_search_pack:
             text_blob = f"{r.get('title', '')} {r.get('description', '')} {' '.join(r.get('tags', []))}".lower()
-            if kw_lower not in text_blob:
+            if not all(term in text_blob for term in terms):
                 continue
         shown.append(r)
 

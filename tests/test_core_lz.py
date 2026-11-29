@@ -147,7 +147,8 @@ def main_lz():
         test_crud_lz(db_path)
         test_boundaries_lz(db_path, directory)
         test_fetcher_lz(db_path)
-    print('M1/M2 自测全部通过：数据库、采集缓存、异常降级与学情推荐。')
+        test_algorithms_lz(db_path)
+    print('M1/M2/M3 全量自测通过。')
 
 
 def test_fetcher_lz(db_path):
@@ -202,6 +203,75 @@ def test_fetcher_lz(db_path):
     assert advanced['strategy'] == '进阶实战推荐'
     assert weak['items'][0]['url'] != advanced['items'][0]['url']
     assert fetcher.recommend_resources_lz(-1, db_path=db_path)['items'] == []
+
+
+def test_algorithms_lz(db_path):
+    """验证 SM-2、低分补弱、高分加速、变更学时、日程保留与安全兜底。"""
+    from core import (calc_sm2_update_lz, calc_retention_curve_lz, apply_quiz_feedback_lz,
+                      topo_sort_nodes_lz, replan_dynamic_lz, generate_study_plan_lz,
+                      get_study_plan_lz, mark_task_done_lz, get_due_review_nodes_lz)
+    from datetime import date, timedelta
+    start = date.today().isoformat()
+    low = calc_sm2_update_lz(2.5, 6, 2, 0.4, start)
+    assert low['status'] == 'weak' and low['interval_days'] == 1 and low['repetitions'] == 0
+    first = calc_sm2_update_lz(2.5, 1, 0, 0.9, start)
+    second = calc_sm2_update_lz(first['ef'], 1, 1, 0.9, start)
+    assert first['interval_days'] == 1 and second['interval_days'] == 6
+    assert second['status'] == 'mastered'
+    assert calc_sm2_update_lz(2.5, 1, 0, -1) == {}
+    assert calc_sm2_update_lz(2.5, 1, 0, 1, '坏日期') == {}
+    curve = calc_retention_curve_lz(2.5, 6)
+    assert len(curve) == 15 and curve[0]['retention'] == 100
+    assert all(left['retention'] >= right['retention'] for left, right in zip(curve, curve[1:]))
+    assert calc_retention_curve_lz(2.5, 6, -1) == []
+    assert get_due_review_nodes_lz('Python核心', start, db_path)
+    order = topo_sort_nodes_lz([{'name': 'B', 'prerequisites': ['A']}, {'name': 'A', 'prerequisites': []}])
+    assert [node['name'] for node in order] == ['A', 'B']
+    assert len(topo_sort_nodes_lz([{'name': 'A', 'prerequisites': ['B']},
+                                   {'name': 'B', 'prerequisites': ['A', '失踪']}])) == 2
+    ids = save_knowledge_nodes_lz('算法闭环测试', [{'name': 'A'}, {'name': 'B', 'prerequisites': ['A']},
+                                                       {'name': 'C', 'prerequisites': ['B']}], db_path)
+    initial = generate_study_plan_lz('算法闭环测试', 2, start, db_path)
+    assert initial['ok'] and [task['node_name'] for task in initial['tasks']] == ['A', 'B', 'C']
+    feedback = apply_quiz_feedback_lz(ids[0], 0.4, 10, 4, [], db_path)
+    assert feedback['after']['status'] == 'weak' and '补弱' in feedback['trigger_hint']
+    assert get_quiz_history_lz(node_id=ids[0], db_path=db_path)
+    weak_plan = replan_dynamic_lz('算法闭环测试', 1, 'quiz_low', start, db_path)
+    assert weak_plan['ok']
+    remedial = [task for task in weak_plan['tasks'] if task['task_type'] == 'remedial']
+    assert remedial[0]['plan_date'] == (date.today() + timedelta(days=1)).isoformat()
+    assert all(task['plan_date'] >= remedial[-1]['plan_date'] for task in weak_plan['tasks'] if task['node_name'] == 'B')
+    for _ in range(2):
+        feedback = apply_quiz_feedback_lz(ids[0], 0.9, 10, 9, [], db_path)
+    assert feedback['after']['status'] == 'mastered'
+    fast = replan_dynamic_lz('算法闭环测试', 2, 'quiz_high', start, db_path)
+    assert fast['ok'] and not any(task['node_name'] == 'A' and task['task_type'] == 'learn' for task in fast['tasks'])
+    completed_node = fast['tasks'][0]['node_id']
+    task_id = fast['tasks'][0]['id']
+    assert mark_task_done_lz(task_id, db_path=db_path)
+    short = replan_dynamic_lz('算法闭环测试', 0.5, 'hours_changed', start, db_path)
+    assert short['ok'] and all(task['allocated_hours'] <= 0.5 for task in short['tasks'])
+    assert not any(task['node_id'] == completed_node and task['task_type'] == 'learn' for task in short['tasks'])
+    daily = {}
+    for task in short['tasks']:
+        daily[task['plan_date']] = daily.get(task['plan_date'], 0) + task['allocated_hours']
+        assert task['reason']
+    assert all(hours <= 0.5 + 1e-8 for hours in daily.values())
+    assert any(task['id'] == task_id and task['completed'] for task in get_study_plan_lz('算法闭环测试', db_path))
+    before = get_study_plan_lz('算法闭环测试', db_path)
+    assert not replan_dynamic_lz('算法闭环测试', -1, db_path=db_path)['ok']
+    assert before == get_study_plan_lz('算法闭环测试', db_path)
+    from core import planner
+    with patch.object(planner, 'validate_number_lz', side_effect=[True, False]):
+        failed = replan_dynamic_lz('算法闭环测试', 1, db_path=db_path)
+    assert not failed['ok']
+    assert before == get_study_plan_lz('算法闭环测试', db_path)
+    assert not apply_quiz_feedback_lz(-1, 0.5, 2, 1, [], db_path)['after']
+    assert not mark_task_done_lz(-1, db_path=db_path)
+    save_knowledge_nodes_lz('前置补弱测试', [{'name': '基础'}, {'name': '薄弱', 'status': 'weak',
+                                           'prerequisites': ['基础']}], db_path)
+    foundation = replan_dynamic_lz('前置补弱测试', 1, start_date=start, db_path=db_path)
+    assert [task['node_name'] for task in foundation['tasks']] == ['基础', '薄弱']
 
 
 if __name__ == '__main__':

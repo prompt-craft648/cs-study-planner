@@ -8,3 +8,8 @@ from .database import (
     update_resource_note_lz, save_knowledge_nodes_lz, get_knowledge_nodes_lz,
     save_quiz_record_lz, get_quiz_history_lz,
 )
+
+from .forgetting import (calc_sm2_update_lz, apply_quiz_feedback_lz,
+                         calc_retention_curve_lz, get_due_review_nodes_lz)
+from .planner import (topo_sort_nodes_lz, generate_study_plan_lz, replan_dynamic_lz,
+                      get_study_plan_lz, mark_task_done_lz)

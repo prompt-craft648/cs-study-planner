@@ -85,6 +85,7 @@ def fetch_live_lz(keyword, limit, token, db_path):
     if not isinstance(keyword, str) or not keyword.strip():
         return {'ok': False, 'source_mode': 'cache', 'message': '请输入搜索关键词', 'items': []}
     keyword = keyword.strip()
+    failure_hint = '联网检索不可用'
     try:
         if requests is None:
             raise RuntimeError('未安装 requests')
@@ -94,6 +95,10 @@ def fetch_live_lz(keyword, limit, token, db_path):
         response = requests.get('https://api.github.com/search/repositories',
                                 params={'q': keyword, 'sort': 'stars', 'order': 'desc', 'per_page': limit},
                                 headers=headers, timeout=8)
+        if response.status_code in (403, 429):
+            failure_hint = 'GitHub 限流或访问受限'
+        elif response.status_code == 401:
+            failure_hint = 'GitHub 认证失败'
         response.raise_for_status()
         payload = response.json()
         if not isinstance(payload, dict) or not isinstance(payload.get('items'), list):
@@ -127,7 +132,7 @@ def fetch_live_lz(keyword, limit, token, db_path):
         # 不返回请求异常原文，避免认证信息出现在前端提示中。
         items = cached_resources_lz(keyword, limit, db_path)
         return {'ok': bool(items), 'source_mode': 'cache',
-                'message': '联网检索不可用，已切换本地缓存' if items else '联网检索不可用，本地暂无匹配资源',
+                'message': failure_hint + ('，已切换本地缓存' if items else '，本地暂无匹配资源'),
                 'items': items}
 
 

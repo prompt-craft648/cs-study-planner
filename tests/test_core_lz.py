@@ -159,6 +159,7 @@ def test_fetcher_lz(db_path):
            'description': 'Python tutorial', 'stargazers_count': 100, 'topics': ['tutorial'],
            'pushed_at': '2026-11-28T00:00:00Z'}
     response = Mock()
+    response.status_code = 200
     response.json.return_value = {'items': [raw, raw]}
     with patch.object(fetcher.requests, 'get', return_value=response) as request:
         result = fetcher.search_all_resources_lz('Python', db_path=db_path)
@@ -173,6 +174,12 @@ def test_fetcher_lz(db_path):
         live_item = next(item for item in refreshed['items'] if item['url'] == raw['html_url'])
         assert live_item['status'] == 'learning' and live_item['notes'] == '不能被采集覆盖的笔记'
     assert any(item['url'] == raw['html_url'] for item in get_resources_lz(db_path=db_path))
+    limited = Mock(status_code=403)
+    limited.raise_for_status.side_effect = fetcher.requests.HTTPError('403')
+    with patch.object(fetcher.requests, 'get', return_value=limited):
+        fallback = fetcher.search_all_resources_lz('Python', db_path=db_path)
+        assert fallback['source_mode'] == 'cache' and fallback['items']
+        assert '限流或访问受限' in fallback['message']
     for error in (fetcher.requests.Timeout(), fetcher.requests.HTTPError('403')):
         with patch.object(fetcher.requests, 'get', side_effect=error):
             result = fetcher.search_all_resources_lz('Python', db_path=db_path)

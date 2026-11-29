@@ -113,6 +113,9 @@ def fetch_live_lz(keyword, limit, token, db_path):
                           'updated_at': str(raw.get('pushed_at') or raw.get('updated_at') or '')})
         init_db_lz(db_path)
         saved = save_resources_lz(items, db_path)
+        # 返回持久化后的完整字段和 ID，供前端保存状态、笔记时直接使用。
+        cached = {row['url']: row for row in get_resources_lz(db_path=db_path)}
+        items = [cached.get(item['url'], item) for item in items]
         message = '已获取 GitHub 实时资源'
         if saved != len(items):
             message += '（部分缓存写入失败）'

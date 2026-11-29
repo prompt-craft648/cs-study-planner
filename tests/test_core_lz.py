@@ -147,7 +147,7 @@ def main_lz():
         test_crud_lz(db_path)
         test_boundaries_lz(db_path, directory)
         test_fetcher_lz(db_path)
-    print('M1 自测全部通过：模型、四表、三科种子、幂等、CRUD、异常兜底与命名规范。')
+    print('M1/M2 自测全部通过：数据库、采集缓存、异常降级与学情推荐。')
 
 
 def test_fetcher_lz(db_path):
@@ -166,6 +166,12 @@ def test_fetcher_lz(db_path):
         assert len([item for item in result['items'] if item['url'] == raw['html_url']]) == 1
         assert request.call_args.kwargs['timeout'] == 8
         assert 'User-Agent' in request.call_args.kwargs['headers']
+        live_item = next(item for item in result['items'] if item['url'] == raw['html_url'])
+        assert isinstance(live_item['id'], int)
+        assert update_resource_note_lz(live_item['id'], 'learning', '不能被采集覆盖的笔记', db_path)
+        refreshed = fetcher.search_all_resources_lz('Python', db_path=db_path)
+        live_item = next(item for item in refreshed['items'] if item['url'] == raw['html_url'])
+        assert live_item['status'] == 'learning' and live_item['notes'] == '不能被采集覆盖的笔记'
     assert any(item['url'] == raw['html_url'] for item in get_resources_lz(db_path=db_path))
     for error in (fetcher.requests.Timeout(), fetcher.requests.HTTPError('403')):
         with patch.object(fetcher.requests, 'get', side_effect=error):

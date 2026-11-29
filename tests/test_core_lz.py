@@ -219,6 +219,8 @@ def test_algorithms_lz(db_path):
     assert first['interval_days'] == 1 and second['interval_days'] == 6
     assert second['status'] == 'mastered'
     assert calc_sm2_update_lz(2.5, 1, 0, -1) == {}
+    assert calc_sm2_update_lz(2.5, 1.5, 0, 0.9) == {}
+    assert len(topo_sort_nodes_lz([{'name': 'A', 'prerequisites': 42}])) == 1
     assert calc_sm2_update_lz(2.5, 1, 0, 1, '坏日期') == {}
     curve = calc_retention_curve_lz(2.5, 6)
     assert len(curve) == 15 and curve[0]['retention'] == 100

@@ -16,7 +16,7 @@ def parse_today_lz(today=''):
 def calc_sm2_update_lz(ef, interval_days, repetitions, score_rate, today=''):
     """将正确率映射至 0~5，计算新的难度因子、间隔与掌握状态。"""
     try:
-        if (not validate_number_lz(ef, 1.3) or not validate_number_lz(interval_days, 1)
+        if (not validate_number_lz(ef, 1.3) or not isinstance(interval_days, int) or not validate_number_lz(interval_days, 1)
                 or not isinstance(repetitions, int) or not validate_number_lz(repetitions, 0)
                 or not validate_number_lz(score_rate, 0, 1)):
             return {}
@@ -75,7 +75,7 @@ def apply_quiz_feedback_lz(node_id, score_rate, total_q, correct_q, wrong_detail
 
 def calc_retention_curve_lz(ef, interval_days, days_ahead=14):
     """以复习间隔乘难度因子作为稳定度，输出第 0 天起的记忆保留率。"""
-    if (not validate_number_lz(ef, 1.3) or not validate_number_lz(interval_days, 1)
+    if (not validate_number_lz(ef, 1.3) or not isinstance(interval_days, int) or not validate_number_lz(interval_days, 1)
             or not isinstance(days_ahead, int) or not validate_number_lz(days_ahead, 0, 3650)):
         return []
     stability = ef * interval_days

@@ -13,7 +13,7 @@ def topo_sort_nodes_lz(nodes):
         return []
     valid = [item for item in nodes if isinstance(item, dict) and isinstance(item.get('name'), str)]
     by_name = {item['name']: item for item in valid}
-    dependencies = {name: {dep for dep in (item.get('prerequisites') or [])
+    dependencies = {name: {dep for dep in (item.get('prerequisites') if isinstance(item.get('prerequisites'), list) else [])
                            if isinstance(dep, str) and dep in by_name}
                     for name, item in by_name.items()}
     ordered = []

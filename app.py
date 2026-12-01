@@ -23,11 +23,19 @@ from ui.styles import inject_custom_css_zyh, render_sidebar_brand_zyh
 
 
 def init_session_state_zyh() -> tuple[list[str], bool]:
-    """初始化后端数据库、学科列表与默认每日学时配置。"""
+    """初始化后端数据库、学科列表、默认每日学时及新学科自动切换状态。"""
     ensure_backend_db_zyh()
     subjects, db_connected = load_subjects_zyh()
     if "daily_hours" not in st.session_state:
         st.session_state["daily_hours"] = 2.0
+
+    # 新建学科后自动切换至目标学科；若当前学科已被删除则安全回落到首个学科
+    pending = st.session_state.pop("pending_switch_subject", None)
+    if pending and pending in subjects:
+        st.session_state["sidebar_subject"] = pending
+    elif st.session_state.get("sidebar_subject") not in subjects and subjects:
+        st.session_state["sidebar_subject"] = subjects[0]
+
     return subjects, db_connected
 
 
@@ -107,7 +115,7 @@ def main_zyh() -> None:
         elif page == "多源资源库":
             render_resources_page_zyh(subject, resources, db_connected=db_connected)
         elif page == "动态学习规划":
-            render_planner_page_zyh(subject, nodes, tasks)
+            render_planner_page_zyh(subject, nodes, tasks, all_subjects=subjects)
         elif page == "AI 刷题与错题本":
             render_quiz_page_zyh(subject, nodes, quiz_history, db_connected=db_connected)
         elif page == "报告导出与设置":

@@ -15,23 +15,46 @@ from docx.oxml.ns import qn
 from docx.shared import Pt, RGBColor
 
 
+STATUS_CN_MAP: dict[str, str] = {
+    "mastered": "已掌握",
+    "learning": "学习中",
+    "weak": "薄弱待补",
+    "pending": "未开始",
+}
+
+TASK_TYPE_CN_MAP: dict[str, str] = {
+    "learn": "新学任务",
+    "review": "遗忘复习",
+    "remedial": "卡壳补弱",
+}
+
+SOURCE_CN_MAP: dict[str, str] = {
+    "github": "GitHub 开源",
+    "curated": "精选导航",
+    "local_note": "本地笔记",
+}
+
+DIFFICULTY_CN_MAP: dict[str, str] = {
+    "beginner": "入门",
+    "intermediate": "进阶",
+    "advanced": "高阶",
+}
+
+RESOURCE_STATUS_CN_MAP: dict[str, str] = {
+    "todo": "待学习",
+    "learning": "学习中",
+    "done": "已学完",
+}
+
+
 def format_status_cn_zyh(status: str) -> str:
     """将知识点状态英文枚举映射为中文说明。"""
-    return {
-        "mastered": "已掌握",
-        "learning": "学习中",
-        "weak": "薄弱待补",
-        "pending": "未开始",
-    }.get(status, status or "未知")
+    return STATUS_CN_MAP.get(status, status or "未知")
 
 
 def format_task_type_cn_zyh(task_type: str) -> str:
     """将日程任务类型英文枚举映射为中文说明。"""
-    return {
-        "learn": "新学任务",
-        "review": "遗忘复习",
-        "remedial": "卡壳补弱",
-    }.get(task_type, task_type or "任务")
+    return TASK_TYPE_CN_MAP.get(task_type, task_type or "任务")
 
 
 def build_markdown_report_zyh(

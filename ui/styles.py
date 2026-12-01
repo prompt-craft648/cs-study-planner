@@ -2,11 +2,19 @@
 """
 LN4 先锋暗黑 × 荧光青柠视觉组件与状态标签模块（赵殷昊维护）。
 灵感源自 landonorris.com（Awwwards SOTY）：深炭黑碳纤维质感、#D2FF00 荧光青柠高能点睛、
-等宽 F1 遥测数据排版与细腻微交互，所有自定义函数严格以 _zyh 结尾。
+纯本地等宽与无衬线字体栈（零外链依赖，断网秒开）与细腻微交互。
+所有自定义函数严格以 _zyh 结尾。
 """
 
 from html import escape
 import streamlit as st
+
+from services.exporter import (
+    DIFFICULTY_CN_MAP,
+    RESOURCE_STATUS_CN_MAP,
+    SOURCE_CN_MAP,
+    STATUS_CN_MAP,
+)
 
 
 def inject_custom_css_zyh() -> None:
@@ -135,7 +143,7 @@ def inject_custom_css_zyh() -> None:
             display: inline-flex;
             align-items: center;
             gap: 8px;
-            font-family: 'JetBrains Mono', monospace;
+            font-family: 'Cascadia Mono', 'Consolas', 'Courier New', monospace;
             font-size: 11px;
             font-weight: 600;
             letter-spacing: 0.16em;
@@ -152,10 +160,10 @@ def inject_custom_css_zyh() -> None:
             animation: ln4Pulse 2s infinite;
         }
         .ln4-title {
-            font-family: 'Syne', 'Space Grotesk', 'Microsoft YaHei', sans-serif;
+            font-family: 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', sans-serif;
             font-size: 26px;
             font-weight: 800;
-            line-height: 1.18;
+            line-height: 1.2;
             letter-spacing: -0.02em;
             color: #F4F5F0;
             margin: 0 0 6px 0;
@@ -172,7 +180,7 @@ def inject_custom_css_zyh() -> None:
             align-items: center;
         }
         .ln4-pill {
-            font-family: 'JetBrains Mono', monospace;
+            font-family: 'Cascadia Mono', 'Consolas', 'Courier New', monospace;
             font-size: 11px;
             font-weight: 600;
             letter-spacing: 0.06em;
@@ -196,7 +204,7 @@ def inject_custom_css_zyh() -> None:
             margin-bottom: 12px;
         }
         .ln4-brand-code {
-            font-family: 'JetBrains Mono', monospace;
+            font-family: 'Cascadia Mono', 'Consolas', 'Courier New', monospace;
             font-size: 10px;
             letter-spacing: 0.18em;
             color: #D2FF00;
@@ -206,10 +214,10 @@ def inject_custom_css_zyh() -> None:
             margin-bottom: 4px;
         }
         .ln4-brand-name {
-            font-family: 'Syne', 'Space Grotesk', sans-serif;
+            font-family: 'Segoe UI', 'Microsoft YaHei', sans-serif;
             font-size: 20px;
             font-weight: 800;
-            letter-spacing: 0.04em;
+            letter-spacing: 0.06em;
             color: #F4F5F0;
             line-height: 1.1;
         }
@@ -237,35 +245,27 @@ def render_sidebar_brand_zyh() -> None:
 
 
 def format_node_status_zyh(status: str) -> str:
-    """将数据库知识点状态枚举转换为中文展示文本。"""
-    mapping = {
-        "mastered": "已掌握",
-        "learning": "学习中",
-        "weak": "薄弱待补",
-        "pending": "未开始",
-    }
-    return mapping.get(status, status or "未知")
+    """将数据库知识点状态枚举转换为中文展示文本（复用统一映射表）。"""
+    return STATUS_CN_MAP.get(status, status or "未知")
 
 
-def format_node_badge_md_zyh(status: str) -> str:
-    """返回知识点状态的 Markdown 语义彩色徽章。"""
-    mapping = {
-        "mastered": ":green-badge[:material/check_circle: 已掌握]",
-        "learning": ":blue-badge[:material/autorenew: 学习中]",
-        "weak": ":red-badge[:material/priority_high: 薄弱待补]",
-        "pending": ":gray-badge[:material/schedule: 未开始]",
-    }
-    return mapping.get(status, f":gray-badge[{status or '未知'}]")
+def format_source_cn_zyh(source: str) -> str:
+    """将资源来源枚举转换为中文标签（支持筛选器全部选项）。"""
+    if source == "全部":
+        return "全部来源"
+    return SOURCE_CN_MAP.get(source, source or "其他")
 
 
-def format_task_type_zyh(task_type: str) -> str:
-    """将日程任务类型枚举转换为中文标签。"""
-    mapping = {
-        "learn": "新学任务",
-        "review": "遗忘复习",
-        "remedial": "卡壳补弱",
-    }
-    return mapping.get(task_type, task_type or "任务")
+def format_difficulty_cn_zyh(difficulty: str) -> str:
+    """将难度分级英文枚举转换为中文标签。"""
+    return DIFFICULTY_CN_MAP.get(difficulty, difficulty or "未知")
+
+
+def format_resource_status_cn_zyh(status: str) -> str:
+    """将资源收藏状态枚举转换为中文标签（支持筛选器全部选项）。"""
+    if status == "全部":
+        return "全部状态"
+    return RESOURCE_STATUS_CN_MAP.get(status, status or "未知")
 
 
 def format_task_badge_md_zyh(task_type: str) -> str:
@@ -281,7 +281,7 @@ def format_task_badge_md_zyh(task_type: str) -> str:
 def format_source_badge_md_zyh(source: str) -> str:
     """返回多源资源类型的 Markdown 语义彩色徽章。"""
     mapping = {
-        "github": ":violet-badge[:material/code: GitHub]",
+        "github": ":violet-badge[:material/code: GitHub 开源]",
         "curated": ":blue-badge[:material/verified: 精选导航]",
         "local_note": ":green-badge[:material/description: 本地笔记]",
     }

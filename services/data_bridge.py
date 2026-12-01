@@ -1,12 +1,14 @@
 # -*- coding: utf-8 -*-
 """
 前后端数据桥接层（赵殷昊维护）。
-统一封装对李政 core/ 模块的调用；当某些后端阶段模块尚未交付或发生异常时，
-优雅降级至 SQLite 只读兜底或 services/mock_provider.py 模拟数据。
+统一封装对李政 core/ 模块的调用，使用基于项目根目录的绝对数据库路径；
+提供遗忘曲线按已过天数对齐、跨学科资源归类、CRUD 删除与演示库重置等能力。
 所有自定义函数严格以 _zyh 结尾。
 """
 
 from contextlib import closing
+from datetime import date, datetime
+import logging
 import os
 import sqlite3
 from typing import Any
@@ -17,9 +19,17 @@ from services.mock_provider import (
     get_mock_plan_zyh,
     get_mock_quiz_history_zyh,
     get_mock_resources_zyh,
+    get_mock_retention_curve_zyh,
 )
 
-DEFAULT_DB_PATH = "data/study_planner.db"
+LOGGER = logging.getLogger(__name__)
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DEFAULT_DB_PATH = os.path.join(PROJECT_ROOT, "data", "study_planner.db")
+
+# SM-2 与遗忘曲线可视化关键阈值常量（与 core/forgetting.py 契约保持一致）
+RETENTION_ALERT_THRESHOLD = 70
+QUIZ_WEAK_THRESHOLD = 0.60
+QUIZ_MASTERED_THRESHOLD = 0.85
 
 
 def ensure_backend_db_zyh(db_path: str = DEFAULT_DB_PATH) -> bool:
@@ -28,7 +38,8 @@ def ensure_backend_db_zyh(db_path: str = DEFAULT_DB_PATH) -> bool:
         from core.database import init_db_lz
 
         return bool(init_db_lz(db_path))
-    except Exception:
+    except (ImportError, sqlite3.Error, OSError, ValueError, TypeError) as exc:
+        LOGGER.warning("初始化后端数据库失败: %s", exc)
         return False
 
 
@@ -45,8 +56,8 @@ def load_subjects_zyh(db_path: str = DEFAULT_DB_PATH) -> tuple[list[str], bool]:
                 subjects.append(subj)
         if subjects:
             return subjects, True
-    except Exception:
-        pass
+    except (ImportError, sqlite3.Error, OSError, ValueError, TypeError) as exc:
+        LOGGER.warning("读取学科列表失败，降级使用演示学科: %s", exc)
     return get_demo_subjects_zyh(), False
 
 
@@ -58,8 +69,8 @@ def load_nodes_zyh(subject: str, db_path: str = DEFAULT_DB_PATH) -> list[dict[st
         rows = get_knowledge_nodes_lz(subject=subject, db_path=db_path)
         if rows:
             return rows
-    except Exception:
-        pass
+    except (ImportError, sqlite3.Error, OSError, ValueError, TypeError) as exc:
+        LOGGER.warning("读取知识点列表失败 (%s): %s", subject, exc)
     return get_mock_nodes_zyh(subject)
 
 
@@ -74,10 +85,10 @@ def load_resources_zyh(
         from core.database import get_resources_lz
 
         rows = get_resources_lz(subject=subject, status=status, keyword=keyword, db_path=db_path)
-        if rows or subject or status or keyword:
+        if rows or subject or status or keyword or os.path.exists(db_path):
             return rows
-    except Exception:
-        pass
+    except (ImportError, sqlite3.Error, OSError, ValueError, TypeError) as exc:
+        LOGGER.warning("读取学习资源失败: %s", exc)
     return get_mock_resources_zyh(subject=subject, status=status, keyword=keyword)
 
 
@@ -92,7 +103,89 @@ def persist_resource_note_zyh(
         from core.database import update_resource_note_lz
 
         return bool(update_resource_note_lz(int(resource_id), status, notes, db_path=db_path))
-    except Exception:
+    except (ImportError, sqlite3.Error, OSError, ValueError, TypeError) as exc:
+        LOGGER.warning("保存资源笔记失败 (id=%s): %s", resource_id, exc)
+        return False
+
+
+def assign_resource_subject_zyh(
+    resource_id: int,
+    target_subject: str,
+    db_path: str = DEFAULT_DB_PATH,
+) -> bool:
+    """将跨学科搜索入库的资源归类到指定学科，使其纳入该学科列表与 M2 智能推荐。"""
+    subj = target_subject.strip() if isinstance(target_subject, str) else ""
+    if not subj or not isinstance(resource_id, int) or resource_id <= 0:
+        return False
+    try:
+        with closing(sqlite3.connect(db_path, timeout=5)) as conn:
+            conn.execute("PRAGMA foreign_keys=ON")
+            with conn:
+                cur = conn.execute(
+                    "UPDATE resources SET subject=? WHERE id=?",
+                    (subj, resource_id),
+                )
+            return cur.rowcount > 0
+    except (sqlite3.Error, OSError, ValueError, TypeError) as exc:
+        LOGGER.warning("资源归类学科失败 (id=%s -> %s): %s", resource_id, subj, exc)
+        return False
+
+
+def delete_resource_zyh(resource_id: int, db_path: str = DEFAULT_DB_PATH) -> bool:
+    """按 ID 删除指定学习资源记录，返回是否删除成功。"""
+    if not isinstance(resource_id, int) or resource_id <= 0:
+        return False
+    try:
+        with closing(sqlite3.connect(db_path, timeout=5)) as conn:
+            conn.execute("PRAGMA foreign_keys=ON")
+            with conn:
+                cur = conn.execute("DELETE FROM resources WHERE id=?", (resource_id,))
+            return cur.rowcount > 0
+    except (sqlite3.Error, OSError, ValueError, TypeError) as exc:
+        LOGGER.warning("删除资源失败 (id=%s): %s", resource_id, exc)
+        return False
+
+
+def delete_subject_zyh(subject: str, db_path: str = DEFAULT_DB_PATH) -> bool:
+    """在单事务内级联删除指定学科的测验记录、日程任务与知识点（保护外键约束）。"""
+    subj = subject.strip() if isinstance(subject, str) else ""
+    if not subj:
+        return False
+    try:
+        with closing(sqlite3.connect(db_path, timeout=5)) as conn:
+            conn.execute("PRAGMA foreign_keys=ON")
+            with conn:
+                node_ids = [
+                    row[0]
+                    for row in conn.execute(
+                        "SELECT id FROM knowledge_nodes WHERE subject=?", (subj,)
+                    ).fetchall()
+                ]
+                if not node_ids:
+                    return False
+                placeholders = ",".join("?" for _ in node_ids)
+                conn.execute(
+                    f"DELETE FROM quiz_records WHERE node_id IN ({placeholders})",
+                    node_ids,
+                )
+                conn.execute("DELETE FROM daily_tasks WHERE subject=?", (subj,))
+                cur = conn.execute("DELETE FROM knowledge_nodes WHERE subject=?", (subj,))
+            return cur.rowcount > 0
+    except (sqlite3.Error, OSError, ValueError, TypeError) as exc:
+        LOGGER.warning("删除学科失败 (%s): %s", subj, exc)
+        return False
+
+
+def reset_demo_database_zyh(db_path: str = DEFAULT_DB_PATH) -> bool:
+    """重建干净的本地演示 SQLite 数据库，使全部演示日期重新对齐到今天。"""
+    try:
+        for suffix in ("", "-journal", "-wal", "-shm"):
+            target = f"{db_path}{suffix}"
+            if os.path.exists(target):
+                os.remove(target)
+        return ensure_backend_db_zyh(db_path)
+    except OSError as exc:
+        LOGGER.warning("重置演示数据库失败: %s", exc)
         return False
 
 
@@ -104,10 +197,10 @@ def load_quiz_history_zyh(
         from core.database import get_quiz_history_lz
 
         rows = get_quiz_history_lz(subject=subject, db_path=db_path)
-        if rows or ensure_backend_db_zyh(db_path):
+        if rows or os.path.exists(db_path):
             return rows
-    except Exception:
-        pass
+    except (ImportError, sqlite3.Error, OSError, ValueError, TypeError) as exc:
+        LOGGER.warning("查询测验历史失败 (%s): %s", subject, exc)
     return get_mock_quiz_history_zyh(subject)
 
 
@@ -133,7 +226,8 @@ def persist_quiz_attempt_zyh(
                 db_path=db_path,
             )
         )
-    except Exception:
+    except (ImportError, sqlite3.Error, OSError, ValueError, TypeError) as exc:
+        LOGGER.warning("保存测验记录失败 (node_id=%s): %s", node_id, exc)
         return 0
 
 
@@ -145,10 +239,10 @@ def load_tasks_zyh(
         from core.planner import get_study_plan_lz
 
         rows = get_study_plan_lz(subject, db_path=db_path)
-        if rows:
+        if rows or os.path.exists(db_path):
             return rows
-    except Exception:
-        pass
+    except (ImportError, sqlite3.Error, OSError, ValueError, TypeError) as exc:
+        LOGGER.warning("调用 core.planner.get_study_plan_lz 失败: %s", exc)
 
     try:
         if os.path.exists(db_path):
@@ -160,8 +254,8 @@ def load_tasks_zyh(
                 ).fetchall()
                 if rows:
                     return [dict(r) for r in rows]
-    except Exception:
-        pass
+    except (sqlite3.Error, OSError) as exc:
+        LOGGER.warning("只读查询 daily_tasks 失败: %s", exc)
 
     return get_mock_plan_zyh(subject, daily_hours)
 
@@ -175,7 +269,8 @@ def save_generated_roadmap_zyh(
 
         init_db_lz(db_path)
         return save_knowledge_nodes_lz(subject, nodes, db_path=db_path)
-    except Exception:
+    except (ImportError, sqlite3.Error, OSError, ValueError, TypeError) as exc:
+        LOGGER.warning("写入生成路线失败 (%s): %s", subject, exc)
         return []
 
 
@@ -186,7 +281,8 @@ def add_local_resource_zyh(resource: dict[str, Any], db_path: str = DEFAULT_DB_P
 
         init_db_lz(db_path)
         return int(save_resources_lz([resource], db_path=db_path))
-    except Exception:
+    except (ImportError, sqlite3.Error, OSError, ValueError, TypeError) as exc:
+        LOGGER.warning("导入本地资源失败: %s", exc)
         return 0
 
 
@@ -208,8 +304,8 @@ def search_resources_bridge_zyh(
             )
             if isinstance(result, dict) and "items" in result:
                 return result
-        except Exception:
-            pass
+        except (ImportError, sqlite3.Error, OSError, ValueError, TypeError) as exc:
+            LOGGER.warning("聚合检索调用失败，降级本地查询: %s", exc)
 
     items = load_resources_zyh(subject=subject, keyword=kw, db_path=db_path)
     return {
@@ -230,8 +326,8 @@ def load_recommended_resources_zyh(
         res = recommend_resources_lz(int(node_id), top_k=int(top_k), db_path=db_path)
         if isinstance(res, dict) and "items" in res:
             return res
-    except Exception:
-        pass
+    except (ImportError, sqlite3.Error, OSError, ValueError, TypeError) as exc:
+        LOGGER.warning("加载智能推荐失败 (node_id=%s): %s", node_id, exc)
     return {"strategy": "巩固提升推荐", "node_name": "", "items": []}
 
 
@@ -255,7 +351,8 @@ def apply_quiz_and_update_zyh(
             wrong_details,
             db_path=db_path,
         )
-    except Exception:
+    except (ImportError, sqlite3.Error, OSError, ValueError, TypeError) as exc:
+        LOGGER.warning("调用 apply_quiz_feedback_lz 失败，尝试降级写入记录: %s", exc)
         rec_id = persist_quiz_attempt_zyh(node_id, score_rate, total_q, correct_q, wrong_details, db_path=db_path)
         return {
             "before": {},
@@ -265,20 +362,37 @@ def apply_quiz_and_update_zyh(
 
 
 def load_retention_curve_zyh(
-    ef: float, interval_days: int, days_ahead: int = 14
+    ef: float,
+    interval_days: int,
+    days_ahead: int = 14,
+    last_reviewed_at: str = "",
 ) -> list[dict[str, float]]:
-    """直连 M3 遗忘曲线点位计算函数，异常时降级至本地模拟曲线。"""
+    """直连 M3 遗忘曲线点位计算，并按距上次复习天数自动对齐今日(D+0)真实保留率。"""
+    elapsed_days = 0
+    if isinstance(last_reviewed_at, str) and last_reviewed_at.strip():
+        try:
+            reviewed_date = datetime.fromisoformat(last_reviewed_at.strip()).date()
+            elapsed_days = max(0, (date.today() - reviewed_date).days)
+        except ValueError:
+            elapsed_days = 0
+
+    total_span = elapsed_days + int(days_ahead)
+    raw_pts: list[dict[str, float]] = []
     try:
         from core.forgetting import calc_retention_curve_lz
 
-        pts = calc_retention_curve_lz(float(ef), int(interval_days), int(days_ahead))
-        if pts:
-            return pts
-    except Exception:
-        pass
-    from services.mock_provider import get_mock_retention_curve_zyh
+        raw_pts = calc_retention_curve_lz(float(ef), int(interval_days), total_span)
+    except (ImportError, ValueError, TypeError) as exc:
+        LOGGER.warning("调用 calc_retention_curve_lz 失败，降级本地计算: %s", exc)
 
-    return get_mock_retention_curve_zyh(float(ef), int(interval_days), int(days_ahead))
+    if not raw_pts:
+        raw_pts = get_mock_retention_curve_zyh(float(ef), int(interval_days), total_span)
+
+    sliced = raw_pts[elapsed_days : elapsed_days + int(days_ahead) + 1]
+    return [
+        {"day": idx, "retention": pt["retention"]}
+        for idx, pt in enumerate(sliced)
+    ]
 
 
 def load_due_reviews_zyh(
@@ -289,7 +403,8 @@ def load_due_reviews_zyh(
         from core.forgetting import get_due_review_nodes_lz
 
         return get_due_review_nodes_lz(subject=subject, today=today, db_path=db_path)
-    except Exception:
+    except (ImportError, sqlite3.Error, OSError, ValueError, TypeError) as exc:
+        LOGGER.warning("加载到期复习节点失败: %s", exc)
         return []
 
 
@@ -301,7 +416,8 @@ def generate_initial_plan_zyh(
         from core.planner import generate_study_plan_lz
 
         return generate_study_plan_lz(subject, float(daily_hours), start_date=start_date, db_path=db_path)
-    except Exception:
+    except (ImportError, sqlite3.Error, OSError, ValueError, TypeError) as exc:
+        LOGGER.warning("生成初始排程失败 (%s): %s", subject, exc)
         return {"ok": False, "summary": "初始排程模块暂不可用", "tasks": []}
 
 
@@ -323,17 +439,33 @@ def trigger_dynamic_replan_zyh(
             start_date=start_date,
             db_path=db_path,
         )
-    except Exception:
+    except (ImportError, sqlite3.Error, OSError, ValueError, TypeError) as exc:
+        LOGGER.warning("触发动态重排失败 (%s): %s", subject, exc)
         return {"ok": False, "adjustments": ["动态重排调用异常，原有日程已保留"], "tasks": []}
 
 
 def toggle_task_done_zyh(
-    task_id: int, completed: bool, db_path: str = DEFAULT_DB_PATH
+    task_id: int,
+    completed: bool,
+    db_path: str = DEFAULT_DB_PATH,
+    node_id: int | None = None,
 ) -> bool:
-    """直连 M3 任务打卡持久化接口，更新 daily_tasks.completed 字段。"""
+    """直连 M3 任务打卡持久化接口，完成新学任务时自动将未开始节点推进为学习中。"""
     try:
         from core.planner import mark_task_done_lz
 
-        return bool(mark_task_done_lz(int(task_id), bool(completed), db_path=db_path))
-    except Exception:
+        ok = bool(mark_task_done_lz(int(task_id), bool(completed), db_path=db_path))
+        if ok and completed and isinstance(node_id, int) and node_id > 0:
+            try:
+                with closing(sqlite3.connect(db_path, timeout=5)) as conn:
+                    with conn:
+                        conn.execute(
+                            "UPDATE knowledge_nodes SET status='learning' WHERE id=? AND status='pending'",
+                            (node_id,),
+                        )
+            except sqlite3.Error as exc:
+                LOGGER.warning("打卡联动更新节点状态失败 (node_id=%s): %s", node_id, exc)
+        return ok
+    except (ImportError, sqlite3.Error, OSError, ValueError, TypeError) as exc:
+        LOGGER.warning("任务打卡持久化失败 (task_id=%s): %s", task_id, exc)
         return False

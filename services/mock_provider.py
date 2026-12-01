@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
 """
-契约对齐的模拟数据提供层（阶段二前端先行使用）。
-所有字段名、枚举值与《李政后端模块开发任务书与接口规范》中的 4 张表保持严格一致，
-后续阶段三、四直接无缝切换为 core/ 模块真实返回数据。
+真实学科本地题库与离线兜底数据提供层（赵殷昊维护）。
+1. 内置覆盖 Python核心 / 数据结构 / MySQL 全部 21 个核心知识点的 63 道工科专业单选题；
+2. 当后端 SQLite 数据库尚未初始化或出现只读故障时，提供结构一致的演示兜底数据。
+所有自定义函数严格以 _zyh 结尾。
 """
 
 from datetime import date, timedelta
@@ -11,532 +12,970 @@ from typing import Any
 
 
 def get_demo_subjects_zyh() -> list[str]:
-    """返回系统预置的计算机学习学科列表。"""
-    return ["Python核心", "数据结构", "MySQL数据库"]
+    """返回系统预置的计算机学习学科列表（与 core/database.py 种子学科保持一致）。"""
+    return ["Python核心", "数据结构", "MySQL"]
 
 
 def get_mock_nodes_zyh(subject: str) -> list[dict[str, Any]]:
-    """根据学科名称返回符合 knowledge_nodes 表结构的模拟知识点列表。"""
+    """当 SQLite 不可用时，返回指定学科的演示知识点图谱列表。"""
     today = date.today()
-    d_str = lambda offset: (today + timedelta(days=offset)).isoformat()
-
-    presets: dict[str, list[dict[str, Any]]] = {
-        "Python核心": [
-            {
-                "id": 101,
-                "subject": "Python核心",
-                "name": "变量与流程控制",
-                "description": "掌握基本数据类型、条件分支与循环结构。",
-                "prerequisites": [],
-                "estimated_hours": 1.5,
-                "difficulty": 1,
-                "status": "mastered",
-                "ef": 2.7,
-                "interval_days": 12,
-                "repetitions": 3,
-                "last_score": 0.95,
-                "last_reviewed_at": d_str(-4),
-                "next_review_date": d_str(8),
-            },
-            {
-                "id": 102,
-                "subject": "Python核心",
-                "name": "组合数据类型与推导式",
-                "description": "列表、字典、集合、元组及其高效推导式应用。",
-                "prerequisites": ["变量与流程控制"],
-                "estimated_hours": 2.0,
-                "difficulty": 2,
-                "status": "mastered",
-                "ef": 2.6,
-                "interval_days": 9,
-                "repetitions": 2,
-                "last_score": 0.90,
-                "last_reviewed_at": d_str(-3),
-                "next_review_date": d_str(6),
-            },
-            {
-                "id": 103,
-                "subject": "Python核心",
-                "name": "函数作用域与装饰器",
-                "description": "理解闭包、LEGB 作用域及常用装饰器写法。",
-                "prerequisites": ["组合数据类型与推导式"],
-                "estimated_hours": 2.5,
-                "difficulty": 3,
-                "status": "weak",
-                "ef": 1.7,
-                "interval_days": 1,
-                "repetitions": 0,
-                "last_score": 0.45,
-                "last_reviewed_at": d_str(-2),
-                "next_review_date": d_str(-1),
-            },
-            {
-                "id": 104,
-                "subject": "Python核心",
-                "name": "面向对象与魔术方法",
-                "description": "类、继承、多态及 __init__ 等常用魔术方法。",
-                "prerequisites": ["函数作用域与装饰器"],
-                "estimated_hours": 3.0,
-                "difficulty": 4,
-                "status": "learning",
-                "ef": 2.3,
-                "interval_days": 3,
-                "repetitions": 1,
-                "last_score": 0.72,
-                "last_reviewed_at": d_str(-3),
-                "next_review_date": d_str(0),
-            },
-            {
-                "id": 105,
-                "subject": "Python核心",
-                "name": "文件IO与异常处理",
-                "description": "上下文管理器 with 与 try-except 自定义异常。",
-                "prerequisites": ["面向对象与魔术方法"],
-                "estimated_hours": 2.0,
-                "difficulty": 3,
-                "status": "pending",
-                "ef": 2.5,
-                "interval_days": 1,
-                "repetitions": 0,
-                "last_score": 0.0,
-                "last_reviewed_at": "",
-                "next_review_date": d_str(2),
-            },
-            {
-                "id": 106,
-                "subject": "Python核心",
-                "name": "标准库与工程模块化",
-                "description": "包结构拆分、datetime/json/sqlite3 综合实战。",
-                "prerequisites": ["文件IO与异常处理"],
-                "estimated_hours": 3.0,
-                "difficulty": 4,
-                "status": "pending",
-                "ef": 2.5,
-                "interval_days": 1,
-                "repetitions": 0,
-                "last_score": 0.0,
-                "last_reviewed_at": "",
-                "next_review_date": d_str(4),
-            },
-        ],
-        "数据结构": [
-            {
-                "id": 201,
-                "subject": "数据结构",
-                "name": "时间与空间复杂度分析",
-                "description": "大 O 记号与常见循环/递归复杂度推导。",
-                "prerequisites": [],
-                "estimated_hours": 1.5,
-                "difficulty": 2,
-                "status": "mastered",
-                "ef": 2.6,
-                "interval_days": 10,
-                "repetitions": 2,
-                "last_score": 0.88,
-                "last_reviewed_at": d_str(-2),
-                "next_review_date": d_str(8),
-            },
-            {
-                "id": 202,
-                "subject": "数据结构",
-                "name": "链表、栈与队列",
-                "description": "双指针、单调栈与循环队列的实现与应用。",
-                "prerequisites": ["时间与空间复杂度分析"],
-                "estimated_hours": 2.5,
-                "difficulty": 3,
-                "status": "learning",
-                "ef": 2.4,
-                "interval_days": 4,
-                "repetitions": 1,
-                "last_score": 0.75,
-                "last_reviewed_at": d_str(-3),
-                "next_review_date": d_str(1),
-            },
-            {
-                "id": 203,
-                "subject": "数据结构",
-                "name": "递归与二叉树遍历",
-                "description": "前中后序递归/迭代遍历及层序 BFS。",
-                "prerequisites": ["链表、栈与队列"],
-                "estimated_hours": 3.0,
-                "difficulty": 4,
-                "status": "weak",
-                "ef": 1.6,
-                "interval_days": 1,
-                "repetitions": 0,
-                "last_score": 0.40,
-                "last_reviewed_at": d_str(-2),
-                "next_review_date": d_str(-1),
-            },
-            {
-                "id": 204,
-                "subject": "数据结构",
-                "name": "图论与拓扑排序",
-                "description": "邻接表建模、Kahn 拓扑排序与最短路径基础。",
-                "prerequisites": ["递归与二叉树遍历"],
-                "estimated_hours": 3.5,
-                "difficulty": 5,
-                "status": "pending",
-                "ef": 2.5,
-                "interval_days": 1,
-                "repetitions": 0,
-                "last_score": 0.0,
-                "last_reviewed_at": "",
-                "next_review_date": d_str(3),
-            },
-        ],
-        "MySQL数据库": [
-            {
-                "id": 301,
-                "subject": "MySQL数据库",
-                "name": "关系模型与 DDL 建表",
-                "description": "主键、外键约束及三大范式设计。",
-                "prerequisites": [],
-                "estimated_hours": 1.5,
-                "difficulty": 2,
-                "status": "mastered",
-                "ef": 2.7,
-                "interval_days": 11,
-                "repetitions": 3,
-                "last_score": 0.92,
-                "last_reviewed_at": d_str(-3),
-                "next_review_date": d_str(8),
-            },
-            {
-                "id": 302,
-                "subject": "MySQL数据库",
-                "name": "多表联查与聚合统计",
-                "description": "JOIN、GROUP BY、子查询与窗口函数。",
-                "prerequisites": ["关系模型与 DDL 建表"],
-                "estimated_hours": 2.5,
-                "difficulty": 3,
-                "status": "learning",
-                "ef": 2.3,
-                "interval_days": 3,
-                "repetitions": 1,
-                "last_score": 0.78,
-                "last_reviewed_at": d_str(-2),
-                "next_review_date": d_str(1),
-            },
-            {
-                "id": 303,
-                "subject": "MySQL数据库",
-                "name": "B+Tree 索引与慢查询优化",
-                "description": "聚簇索引、最左前缀原则与 EXPLAIN 分析。",
-                "prerequisites": ["多表联查与聚合统计"],
-                "estimated_hours": 3.0,
-                "difficulty": 4,
-                "status": "weak",
-                "ef": 1.8,
-                "interval_days": 1,
-                "repetitions": 0,
-                "last_score": 0.50,
-                "last_reviewed_at": d_str(-1),
-                "next_review_date": d_str(0),
-            },
-            {
-                "id": 304,
-                "subject": "MySQL数据库",
-                "name": "事务 ACID 与锁机制",
-                "description": "隔离级别、MVCC 原理与死锁排查。",
-                "prerequisites": ["B+Tree 索引与慢查询优化"],
-                "estimated_hours": 3.0,
-                "difficulty": 5,
-                "status": "pending",
-                "ef": 2.5,
-                "interval_days": 1,
-                "repetitions": 0,
-                "last_score": 0.0,
-                "last_reviewed_at": "",
-                "next_review_date": d_str(4),
-            },
-        ],
+    subjects_map = {
+        "Python核心": ["变量与类型", "条件与循环", "函数基础", "组合数据类型", "文件与异常", "类与对象", "模块与包"],
+        "数据结构": ["复杂度分析", "数组与链表", "栈与队列", "递归基础", "树与二叉树", "图与遍历", "排序与查找"],
+        "MySQL": ["关系数据库基础", "建库与建表", "基础查询", "多表关联", "聚合与子查询", "索引与优化", "事务与隔离"],
     }
-    return [dict(item) for item in presets.get(subject, presets["Python核心"])]
+    names = subjects_map.get(subject, subjects_map["Python核心"])
+    nodes: list[dict[str, Any]] = []
+    for idx, name in enumerate(names):
+        status = ["mastered", "weak", "learning", "pending"][min(idx, 3)]
+        nodes.append(
+            {
+                "id": 100 + idx,
+                "subject": subject,
+                "name": name,
+                "description": f"{subject}：掌握{name}核心概念并完成代码实践。",
+                "prerequisites": [names[idx - 1]] if idx > 0 else [],
+                "estimated_hours": round(1.0 + idx * 0.25, 2),
+                "difficulty": min(5, idx + 1),
+                "status": status,
+                "ef": 2.6 if idx == 0 else (1.8 if idx == 1 else 2.5),
+                "interval_days": 6 if idx == 0 else 1,
+                "repetitions": 2 if idx == 0 else (1 if idx == 2 else 0),
+                "last_score": [0.9, 0.4, 0.7, 0.0][min(idx, 3)],
+                "last_reviewed_at": (today - timedelta(days=2)).isoformat() if idx < 3 else "",
+                "next_review_date": (today + timedelta(days=4 if idx == 0 else -1)).isoformat() if idx < 3 else "",
+            }
+        )
+    return nodes
 
 
 def get_mock_resources_zyh(
     subject: str = "", status: str = "", keyword: str = ""
 ) -> list[dict[str, Any]]:
-    """返回符合 resources 表结构的模拟多源学习资源，支持基础筛选。"""
-    today_str = date.today().isoformat()
-    all_items: list[dict[str, Any]] = [
+    """当 SQLite 不可用时，返回少量离线精选学习资源。"""
+    items = [
         {
             "id": 1,
-            "title": "Python-100-Days（中文入门到进阶全指南）",
-            "url": "https://github.com/jackfrued/Python-100-Days",
-            "source": "github",
+            "title": "Python 官方中文教程",
+            "url": "https://docs.python.org/zh-cn/3/tutorial/",
+            "source": "curated",
             "subject": "Python核心",
-            "description": "面向中文初学者的百天 Python 路线，涵盖语法、装饰器、面向对象与工程实战。",
-            "stars": 158000,
-            "language": "Python",
+            "description": "Python 语法、函数、模块和类的官方中文学习入口。",
+            "stars": 0,
+            "language": "中文",
             "difficulty": "beginner",
-            "tags": ["tutorial", "beginner", "中文图解"],
-            "quality_score": 96.8,
-            "status": "learning",
-            "notes": "重点复习第 7~10 天的函数闭包与面向对象章节。",
-            "updated_at": today_str,
+            "tags": ["tutorial", "guide", "官方文档"],
+            "quality_score": 96.0,
+            "status": "todo",
+            "notes": "",
+            "updated_at": date.today().isoformat(),
         },
         {
             "id": 2,
-            "title": "awesome-python（Python 高质量工程库大全）",
-            "url": "https://github.com/vinta/awesome-python",
-            "source": "github",
-            "subject": "Python核心",
-            "description": "按领域整理最全的 Python 开源框架、标准库增强与实战参考清单。",
-            "stars": 224000,
-            "language": "Python",
-            "difficulty": "advanced",
-            "tags": ["awesome", "project", "practice"],
-            "quality_score": 94.2,
-            "status": "todo",
-            "notes": "",
-            "updated_at": today_str,
-        },
-        {
-            "id": 3,
-            "title": "hello-algo（动画图解数据结构与算法）",
+            "title": "Hello 算法（开源图解数据结构）",
             "url": "https://github.com/krahets/hello-algo",
             "source": "github",
             "subject": "数据结构",
-            "description": "动画图解、一键可运行的 Python/C++/Java 数据结构与算法开源教材。",
-            "stars": 98500,
+            "description": "动画图解、一键运行的数据结构与算法入门教程。",
+            "stars": 100000,
             "language": "Python",
             "difficulty": "beginner",
-            "tags": ["tutorial", "beginner", "中文图解"],
-            "quality_score": 97.5,
+            "tags": ["tutorial", "algorithms", "project"],
+            "quality_score": 95.0,
             "status": "learning",
-            "notes": "二叉树递归图解特别直观，适合配合刷题补弱。",
-            "updated_at": today_str,
+            "notes": "",
+            "updated_at": date.today().isoformat(),
         },
         {
-            "id": 4,
-            "title": "SQLBolt & MySQL 索引实战精选笔记",
-            "url": "https://sqlbolt.com/",
+            "id": 3,
+            "title": "MySQL 8.0 官方参考手册",
+            "url": "https://dev.mysql.com/doc/refman/8.0/en/",
             "source": "curated",
-            "subject": "MySQL数据库",
-            "description": "交互式 SQL 练习与 B+Tree 索引执行计划速查手册。",
+            "subject": "MySQL",
+            "description": "权威涵盖 SQL 查询、索引优化与 InnoDB 事务隔离。",
             "stars": 0,
-            "language": "SQL",
+            "language": "English",
             "difficulty": "intermediate",
-            "tags": ["guide", "practice", "SQL"],
-            "quality_score": 91.0,
-            "status": "done",
-            "notes": "已完成基础 JOIN 练习，待强化慢查询优化。",
-            "updated_at": today_str,
-        },
-        {
-            "id": 5,
-            "title": "本地课件摘录：函数作用域与装饰器易错点整理",
-            "url": "local://notes/python_decorator_summary.md",
-            "source": "local_note",
-            "subject": "Python核心",
-            "description": "课堂实验总结：functools.wraps 保留元信息与多层装饰器执行顺序。",
-            "stars": 0,
-            "language": "Markdown",
-            "difficulty": "beginner",
-            "tags": ["tutorial", "local_note", "考点"],
-            "quality_score": 89.5,
+            "tags": ["reference", "官方文档"],
+            "quality_score": 93.0,
             "status": "todo",
-            "notes": "测验失分点集中在这里，需结合 SM-2 曲线重点回看。",
-            "updated_at": today_str,
+            "notes": "",
+            "updated_at": date.today().isoformat(),
         },
     ]
-
-    filtered: list[dict[str, Any]] = []
     kw = keyword.strip().lower()
-    for item in all_items:
+    result = []
+    for item in items:
         if subject and item["subject"] != subject:
             continue
         if status and item["status"] != status:
             continue
-        if kw:
-            haystack = f"{item['title']} {item['description']} {' '.join(item['tags'])}".lower()
-            if kw not in haystack:
-                continue
-        filtered.append(dict(item))
-    return filtered
+        if kw and kw not in f"{item['title']} {item['description']}".lower():
+            continue
+        result.append(dict(item))
+    return result
 
 
 def get_mock_plan_zyh(subject: str, daily_hours: float = 2.0) -> list[dict[str, Any]]:
-    """根据学科与每日学时生成符合 daily_tasks 表结构的模拟动态日程。"""
+    """当后端规划模块不可用时，按每日学时生成简化演示日程。"""
     nodes = get_mock_nodes_zyh(subject)
     today = date.today()
+    budget = max(0.5, float(daily_hours))
     tasks: list[dict[str, Any]] = []
     day_offset = 0
     used_today = 0.0
-    task_id = 1
-
-    # 优先排序：weak 补弱 -> learning 到期复习 -> pending 新学
-    ordered = sorted(
-        nodes,
-        key=lambda n: (
-            0 if n["status"] == "weak" else (1 if n["status"] == "learning" else (2 if n["status"] == "pending" else 3))
-        ),
-    )
-
-    for node in ordered:
+    for idx, node in enumerate(nodes, start=1):
         if node["status"] == "mastered":
             continue
-        if node["status"] == "weak":
-            t_type = "remedial"
-            prio = 1
-            hrs = min(1.5, max(0.5, daily_hours))
-            reason = f"自测正确率 {int(node['last_score'] * 100)}%（<60%），触发卡壳补弱并暂停后续高阶章节"
-        elif node["status"] == "learning":
-            t_type = "review"
-            prio = 1
-            hrs = min(1.0, max(0.5, daily_hours))
-            reason = f"遗忘曲线临近 70% 警戒线（当前间隔 {node['interval_days']} 天），优先巩固防遗忘"
-        else:
-            t_type = "learn"
-            prio = 2
-            hrs = min(float(node["estimated_hours"]), max(0.5, daily_hours))
-            reason = "按前置依赖拓扑顺序排程新学"
-
-        if used_today + hrs > daily_hours and used_today > 0:
+        hours = float(node["estimated_hours"])
+        if used_today + hours > budget and used_today > 0:
             day_offset += 1
             used_today = 0.0
-
+        t_type = "remedial" if node["status"] == "weak" else "learn"
         tasks.append(
             {
-                "id": task_id,
+                "id": 500 + idx,
                 "subject": subject,
                 "node_id": node["id"],
                 "node_name": node["name"],
                 "plan_date": (today + timedelta(days=day_offset)).isoformat(),
                 "task_type": t_type,
-                "allocated_hours": round(hrs, 1),
-                "priority": prio,
+                "allocated_hours": min(hours, budget),
+                "priority": 1 if t_type == "remedial" else 2,
                 "completed": 0,
-                "reason": reason,
+                "reason": "离线兜底排程",
             }
         )
-        used_today += hrs
-        task_id += 1
-
+        used_today += min(hours, budget)
     return tasks
 
 
 def get_mock_retention_curve_zyh(
     ef: float, interval_days: int, days_ahead: int = 14
 ) -> list[dict[str, float]]:
-    """模拟改进 SM-2 指数记忆衰减曲线点位，格式与 calc_retention_curve_lz 一致。"""
-    stability = max(1.5, float(interval_days) * (float(ef) / 2.2) * 1.45)
-    points: list[dict[str, float]] = []
-    for day in range(days_ahead + 1):
-        retention = 100.0 * math.exp(-day / stability)
-        points.append({"day": day, "retention": round(retention, 1)})
-    return points
+    """本地兜底指数记忆衰减曲线计算，公式与 core/forgetting.py 保持一致。"""
+    stability = max(1.3, float(ef)) * max(1, int(interval_days))
+    return [
+        {"day": d, "retention": round(100.0 * math.exp(-d / stability), 2)}
+        for d in range(int(days_ahead) + 1)
+    ]
 
 
 def get_mock_quiz_history_zyh(subject: str = "") -> list[dict[str, Any]]:
-    """返回符合 quiz_records 契约的模拟测验与错题记录。"""
-    today = date.today()
-    records: list[dict[str, Any]] = [
+    """当 SQLite 不可用时，返回一条离线演示测验记录。"""
+    nodes = get_mock_nodes_zyh(subject or "Python核心")
+    return [
         {
             "id": 1,
-            "subject": "Python核心",
-            "node_id": 103,
-            "node_name": "函数作用域与装饰器",
-            "score_rate": 0.45,
-            "total_questions": 4,
-            "correct_count": 2,
-            "wrong_details": [
-                {
-                    "question": "未加 @functools.wraps(func) 时，被装饰函数的 __name__ 属性会变成什么？",
-                    "your_answer": "保持原函数名",
-                    "correct_answer": "变成内层 wrapper 函数名",
-                    "explanation": "functools.wraps 会将原函数的元信息复制到 wrapper 上。",
-                },
-                {
-                    "question": "内层函数修改外层嵌套作用域变量应使用哪个关键字？",
-                    "your_answer": "global",
-                    "correct_answer": "nonlocal",
-                    "explanation": "global 修改模块级全局变量，nonlocal 修改外层闭包变量。",
-                },
-            ],
-            "created_at": (today - timedelta(days=2)).isoformat() + " 20:15",
-        },
-        {
-            "id": 2,
-            "subject": "数据结构",
-            "node_id": 203,
-            "node_name": "递归与二叉树遍历",
-            "score_rate": 0.40,
+            "node_id": nodes[1]["id"],
+            "node_name": nodes[1]["name"],
+            "score_rate": 0.4,
             "total_questions": 5,
             "correct_count": 2,
             "wrong_details": [
                 {
-                    "question": "二叉树的层序遍历通常借助哪种辅助数据结构？",
-                    "your_answer": "栈 (Stack)",
-                    "correct_answer": "队列 (Queue)",
-                    "explanation": "广度优先层序遍历依赖先进先出的队列维护当前层节点。",
+                    "question": f"{nodes[1]['name']} 基础概念回顾",
+                    "your_answer": "C. 演示作答",
+                    "correct_answer": "B. 参考教材解析",
+                    "explanation": "离线兜底历史样例，连接数据库后显示真实作答记录。",
                 }
             ],
-            "created_at": (today - timedelta(days=2)).isoformat() + " 21:40",
-        },
-        {
-            "id": 3,
-            "subject": "MySQL数据库",
-            "node_id": 303,
-            "node_name": "B+Tree 索引与慢查询优化",
-            "score_rate": 0.50,
-            "total_questions": 4,
-            "correct_count": 2,
-            "wrong_details": [
-                {
-                    "question": "联合索引 (a, b, c) 在查询条件 WHERE b = 2 AND c = 3 时能否命中索引？",
-                    "your_answer": "可以完整命中",
-                    "correct_answer": "无法按最左前缀命中索引（或仅能索引全扫描）",
-                    "explanation": "联合索引需从最左列 a 开始匹配，跳过 a 会破坏有序前缀。",
-                }
-            ],
-            "created_at": (today - timedelta(days=1)).isoformat() + " 19:30",
-        },
+            "created_at": f"{date.today().isoformat()}T09:00:00",
+        }
     ]
-    if not subject:
-        return records
-    return [r for r in records if r["subject"] == subject]
 
 
-def get_mock_sample_questions_zyh(node_name: str) -> list[dict[str, Any]]:
-    """为阶段二界面交互演示生成指定知识点的 3 道模拟选择题。"""
-    return [
-        {
-            "id": 1,
-            "question": f"【{node_name}】在工程实践中，判断当前阶段是否真正掌握该知识点的核心标准是？",
-            "options": [
-                "A. 能脱离提示独立解释核心原理并写出无异常的代码实现",
-                "B. 只背诵概念定义但未做过任何代码调试",
-                "C. 收藏了 10 个高星仓库但从未运行",
-                "D. 跳过前置基础直接写复杂框架",
-            ],
-            "answer": "A. 能脱离提示独立解释核心原理并写出无异常的代码实现",
-            "explanation": "工科学习强调原理理解与动手验证相结合，能独立编码并解释边界条件才算掌握。",
-        },
-        {
-            "id": 2,
-            "question": f"当【{node_name}】阶段自测正确率低于 60% 时，本系统的动态规划器会采取什么动作？",
-            "options": [
-                "A. 忽略本次错误继续推进高阶章节",
-                "B. 重置 SM-2 间隔为 1 天，暂停后续依赖章节并在次日插入补弱任务",
-                "C. 直接清空所有历史学习记录",
-                "D. 把复习间隔拉长到 30 天",
-            ],
-            "answer": "B. 重置 SM-2 间隔为 1 天，暂停后续依赖章节并在次日插入补弱任务",
-            "explanation": "卡壳补弱机制会防止在前置薄弱的情况下盲目跳学高阶内容。",
-        },
-        {
-            "id": 3,
-            "question": f"针对【{node_name}】做巩固复习时，哪种资源推荐策略最合理？",
-            "options": [
-                "A. 无论掌握度高低只按发布时间倒序展示",
-                "B. 薄弱期优先推送入门图解教程，精通期推送实战工程仓库",
-                "C. 只推荐纯英文学术论文",
-                "D. 断网时直接报错退出",
-            ],
-            "answer": "B. 薄弱期优先推送入门图解教程，精通期推送实战工程仓库",
-            "explanation": "学情驱动推荐会根据掌握度动态调整 beginner 教程与 project 实战项目的权重。",
-        },
-    ]
+def get_node_question_bank_zyh() -> dict[str, list[dict[str, Any]]]:
+    """返回覆盖 Python核心 / 数据结构 / MySQL 全部 21 个核心知识点的专业单选题库。"""
+    return {
+        # ================= Python核心 (7 个节点) =================
+        "变量与类型": [
+            {
+                "question": "在 Python 中，表达式 `type(True)` 与 `isinstance(True, int)` 的结果分别是？",
+                "options": [
+                    "A. int 与 False",
+                    "B. bool 与 False",
+                    "C. bool 与 True",
+                    "D. str 与 True",
+                ],
+                "answer": "C. bool 与 True",
+                "explanation": "Python 中 bool 是 int 的子类，True == 1、False == 0，因此 type(True) 为 bool 且 isinstance(True, int) 为 True。",
+            },
+            {
+                "question": "以下哪组 Python 内置数据类型全部属于不可变（immutable）对象？",
+                "options": [
+                    "A. int、str、tuple",
+                    "B. list、tuple、str",
+                    "C. dict、set、int",
+                    "D. tuple、list、float",
+                ],
+                "answer": "A. int、str、tuple",
+                "explanation": "int、float、str、tuple 均不可原地修改；list、dict、set 属于可变对象。",
+            },
+            {
+                "question": "在 Python 3 中，表达式 `7 // 2` 与 `-7 // 2` 的计算结果分别是？",
+                "options": [
+                    "A. 3 与 -3",
+                    "B. 3.5 与 -3.5",
+                    "C. 4 与 -4",
+                    "D. 3 与 -4",
+                ],
+                "answer": "D. 3 与 -4",
+                "explanation": "Python 的整除运算符 `//` 采用向下取整（floor division），-3.5 向下取整为 -4。",
+            },
+        ],
+        "条件与循环": [
+            {
+                "question": "在 Python 的 `for ... else:` 结构中，`else` 分支会在什么情况下执行？",
+                "options": [
+                    "A. 循环体内触发了 break 时执行",
+                    "B. 循环正常结束且未执行 break 时执行",
+                    "C. 循环体一次都没有执行时才执行",
+                    "D. 仅当循环体内抛出异常时执行",
+                ],
+                "answer": "B. 循环正常结束且未执行 break 时执行",
+                "explanation": "for/while 的 else 子句只有在循环自然耗尽而未被 break 中断时才会运行，常用于查找未命中场景。",
+            },
+            {
+                "question": "在循环中执行 `continue` 语句会产生什么效果？",
+                "options": [
+                    "A. 立即终止整个循环并跳出",
+                    "B. 退出当前函数并返回 None",
+                    "C. 跳过本次循环剩余语句，直接进入下一轮迭代",
+                    "D. 重新从循环的第一个元素开始遍历",
+                ],
+                "answer": "C. 跳过本次循环剩余语句，直接进入下一轮迭代",
+                "explanation": "continue 仅结束当前这一轮迭代并检查下一轮循环条件，不会跳出整个循环。",
+            },
+            {
+                "question": "以下哪个值在 Python 条件判断 `if x:` 中会被判定为 True？",
+                "options": [
+                    "A. 空列表 []",
+                    "B. 数字 0.0",
+                    "C. 空字符串 ''",
+                    "D. 仅含一个空格的字符串 ' '",
+                ],
+                "answer": "D. 仅含一个空格的字符串 ' '",
+                "explanation": "非空字符串（包含空白字符）长度为 1，其布尔值为 True；空容器与数值 0 均为 False。",
+            },
+        ],
+        "函数基础": [
+            {
+                "question": "为什么 Python 中不建议将可变对象（如 `def f(a=[])`）作为函数默认参数？",
+                "options": [
+                    "A. 默认参数在函数定义时只求值一次，多次调用会共享同一个列表对象",
+                    "B. Python 语法直接禁止列表作为默认参数",
+                    "C. 默认参数会在每次调用时清空全局变量",
+                    "D. 会导致函数无法使用 return 返回值",
+                ],
+                "answer": "A. 默认参数在函数定义时只求值一次，多次调用会共享同一个列表对象",
+                "explanation": "默认参数绑定在函数对象的 __defaults__ 上，应改用 `a=None` 并在函数体内初始化新列表。",
+            },
+            {
+                "question": "在 Python 函数定义 `def demo(*args, **kwargs):` 中，`args` 和 `kwargs` 在函数内分别是什么类型？",
+                "options": [
+                    "A. list 和 tuple",
+                    "B. tuple 和 dict",
+                    "C. dict 和 list",
+                    "D. set 和 dict",
+                ],
+                "answer": "B. tuple 和 dict",
+                "explanation": "`*args` 收集多余的位置参数为元组（tuple），`**kwargs` 收集多余的关键字参数为字典（dict）。",
+            },
+            {
+                "question": "Python 变量查找遵循 LEGB 规则，其由内到外的正确顺序是？",
+                "options": [
+                    "A. Local → Global → Enclosing → Built-in",
+                    "B. Global → Local → Enclosing → Built-in",
+                    "C. Local → Enclosing → Global → Built-in",
+                    "D. Built-in → Global → Enclosing → Local",
+                ],
+                "answer": "C. Local → Enclosing → Global → Built-in",
+                "explanation": "LEGB 依次查找局部作用域、外层嵌套闭包作用域、模块全局作用域和内置作用域。",
+            },
+        ],
+        "组合数据类型": [
+            {
+                "question": "在 Python 中，判断元素 `x in container` 时，平均时间复杂度为 O(1) 的组合数据类型是？",
+                "options": [
+                    "A. list 和 tuple",
+                    "B. str 和 list",
+                    "C. tuple 和 str",
+                    "D. set 和 dict（按键查找）",
+                ],
+                "answer": "D. set 和 dict（按键查找）",
+                "explanation": "set 和 dict 底层基于哈希表实现，成员检测平均时间复杂度为 O(1)，而 list/tuple 需线性扫描 O(n)。",
+            },
+            {
+                "question": "以下哪项可以合法地作为 Python 字典（dict）的键（key）？",
+                "options": [
+                    "A. 仅含不可变元素的元组 `(1, 'a')`",
+                    "B. 列表 `[1, 2]`",
+                    "C. 集合 `{1, 2}`",
+                    "D. 包含列表的元组 `(1, [2, 3])`",
+                ],
+                "answer": "A. 仅含不可变元素的元组 `(1, 'a')`",
+                "explanation": "字典键必须可哈希（hashable）。元组只有当其所有内部元素也都不可变时才可哈希。",
+            },
+            {
+                "question": "执行 `a = [1, 2, 3]; b = a[:]; b.append(4)` 后，`a` 的内容是？",
+                "options": [
+                    "A. [1, 2, 3, 4]",
+                    "B. [1, 2, 3]",
+                    "C. [4]",
+                    "D. 抛出 TypeError",
+                ],
+                "answer": "B. [1, 2, 3]",
+                "explanation": "切片 `a[:]` 创建了一个新的浅拷贝列表对象，修改 b 顶层元素不会影响原列表 a。",
+            },
+        ],
+        "文件与异常": [
+            {
+                "question": "使用 `with open('data.txt', 'r', encoding='utf-8') as f:` 相比手动 `open/close` 的核心优势是？",
+                "options": [
+                    "A. 可以直接把磁盘读写速度提升 10 倍",
+                    "B. 无需指定文件编码即可兼容任意二进制文件",
+                    "C. 即使代码块内发生异常，离开 with 块时也会自动关闭文件句柄",
+                    "D. 会自动捕获并忽略所有运行时异常",
+                ],
+                "answer": "C. 即使代码块内发生异常，离开 with 块时也会自动关闭文件句柄",
+                "explanation": "上下文管理器协议（__enter__/__exit__）保证资源在正常退出或异常退出时都能被可靠释放。",
+            },
+            {
+                "question": "在 `try ... except ... else ... finally` 结构中，`finally` 块何时执行？",
+                "options": [
+                    "A. 仅当发生异常时执行",
+                    "B. 仅当未发生异常时执行",
+                    "C. 仅当 except 未匹配异常时执行",
+                    "D. 无论是否发生异常、是否被捕获，总会执行",
+                ],
+                "answer": "D. 无论是否发生异常、是否被捕获，总会执行",
+                "explanation": "finally 通常用于释放锁、数据库连接等清理操作，无论 try 是否正常结束都会执行。",
+            },
+            {
+                "question": "以 `'w'` 模式打开一个已存在的文本文件会立刻发生什么？",
+                "options": [
+                    "A. 清空原文件内容并从文件开头重新写入",
+                    "B. 在原文件末尾追加写入",
+                    "C. 抛出 FileExistsError 异常",
+                    "D. 仅允许读取不允许写入",
+                ],
+                "answer": "A. 清空原文件内容并从文件开头重新写入",
+                "explanation": "'w' 模式会截断（清空）已有文件；追加写入应使用 'a'，独占新建应使用 'x'。",
+            },
+        ],
+        "类与对象": [
+            {
+                "question": "在 Python 类中定义实例方法时，第一个形参习惯写作 `self`，它代表什么？",
+                "options": [
+                    "A. 类对象本身（等同于 cls）",
+                    "B. 当前调用该方法的具体实例对象",
+                    "C. 当前所在的 Python 模块",
+                    "D. 父类的构造函数",
+                ],
+                "answer": "B. 当前调用该方法的具体实例对象",
+                "explanation": "通过实例调用方法时，Python 会自动将该实例作为第一个参数绑定到 self。",
+            },
+            {
+                "question": "关于 Python 类的 `__init__` 方法，以下说法正确的是？",
+                "options": [
+                    "A. 负责向操作系统申请对象内存空间并返回新实例",
+                    "B. 必须显式 return self 否则对象创建失败",
+                    "C. 在实例创建后自动调用以初始化实例属性，且应返回 None",
+                    "D. 只能在父类中定义，子类不能重写",
+                ],
+                "answer": "C. 在实例创建后自动调用以初始化实例属性，且应返回 None",
+                "explanation": "`__new__` 负责创建实例对象，`__init__` 负责初始化实例属性并要求返回 None。",
+            },
+            {
+                "question": "在子类重写父类方法后，若希望复用父类同名方法的实现，最标准的做法是？",
+                "options": [
+                    "A. 使用 `self.method()` 递归调用",
+                    "B. 使用 `object.method(self)`",
+                    "C. 删除子类方法",
+                    "D. 使用 `super().method()` 按 MRO 顺序调用",
+                ],
+                "answer": "D. 使用 `super().method()` 按 MRO 顺序调用",
+                "explanation": "`super()` 依据 C3 线性化方法解析顺序（MRO）安全委派父类方法，避免多继承重复调用。",
+            },
+        ],
+        "模块与包": [
+            {
+                "question": "在 Python 脚本中常写 `if __name__ == '__main__':`，它的主要作用是？",
+                "options": [
+                    "A. 让入口代码仅在脚本被直接运行时执行，被其他模块 import 时不执行",
+                    "B. 声明一个名为 main 的全局类",
+                    "C. 提高模块被导入时的编译速度",
+                    "D. 阻止该文件被其他脚本导入",
+                ],
+                "answer": "A. 让入口代码仅在脚本被直接运行时执行，被其他模块 import 时不执行",
+                "explanation": "直接运行脚本时 `__name__` 为 `'__main__'`；被 import 时 `__name__` 为模块名。",
+            },
+            {
+                "question": "导入模块时，Python 解释器按什么顺序查找模块路径？",
+                "options": [
+                    "A. 仅查找环境变量 PATH",
+                    "B. 先查 sys.modules 缓存，再依次按 sys.path 中的路径查找",
+                    "C. 随机遍历当前磁盘所有目录",
+                    "D. 仅查找项目根目录的 README 文件",
+                ],
+                "answer": "B. 先查 sys.modules 缓存，再依次按 sys.path 中的路径查找",
+                "explanation": "Python 先命中已加载缓存 sys.modules，未命中时再沿 sys.path 搜索内置模块、当前目录与第三方库目录。",
+            },
+            {
+                "question": "在工程项目中使用 `python -m venv .venv` 创建虚拟环境的目的是？",
+                "options": [
+                    "A. 将 Python 代码直接编译为 C++ 可执行文件",
+                    "B. 替代 Git 进行版本控制",
+                    "C. 隔离不同项目的第三方依赖包版本，避免全局环境冲突",
+                    "D. 提升 CPU 主频",
+                ],
+                "answer": "C. 隔离不同项目的第三方依赖包版本，避免全局环境冲突",
+                "explanation": "虚拟环境为每个项目维护独立的 site-packages，配合 requirements.txt 可保证跨机器复现。",
+            },
+        ],
+        # ================= 数据结构 (7 个节点) =================
+        "复杂度分析": [
+            {
+                "question": "以下时间复杂度按增长速度从低（最优）到高（最慢）排列正确的是？",
+                "options": [
+                    "A. O(1) < O(n) < O(log n) < O(n log n) < O(n²)",
+                    "B. O(1) < O(log n) < O(n) < O(n log n) < O(n²)",
+                    "C. O(log n) < O(1) < O(n) < O(n²) < O(n log n)",
+                    "D. O(1) < O(log n) < O(n log n) < O(n) < O(n²)",
+                ],
+                "answer": "B. O(1) < O(log n) < O(n) < O(n log n) < O(n²)",
+                "explanation": "当数据规模 n 趋于无穷大时，常数 < 对数 < 线性 < 线性对数 < 平方阶。",
+            },
+            {
+                "question": "某段代码外层循环运行 n 次，内层循环每次将控制变量乘以 2 直至超过 n，其时间复杂度为？",
+                "options": [
+                    "A. O(n²)",
+                    "B. O(n)",
+                    "C. O(n log n)",
+                    "D. O(log n)",
+                ],
+                "answer": "C. O(n log n)",
+                "explanation": "内层倍增循环执行 O(log n) 次，外层执行 n 次，总体时间复杂度为 O(n log n)。",
+            },
+            {
+                "question": "评估算法空间复杂度时，通常统计的是？",
+                "options": [
+                    "A. 源代码文件的磁盘字节数",
+                    "B. 仅包含输入数组所占的固定内存",
+                    "C. 编译后可执行文件的大小",
+                    "D. 算法运行过程中临时开辟的辅助存储空间随输入规模 n 的增长阶",
+                ],
+                "answer": "D. 算法运行过程中临时开辟的辅助存储空间随输入规模 n 的增长阶",
+                "explanation": "空间复杂度关注除输入本身外额外使用的辅助内存与递归调用栈空间。",
+            },
+        ],
+        "数组与链表": [
+            {
+                "question": "与单链表相比，连续存储的顺序表（数组）在以下哪种操作上具有明显时间优势？",
+                "options": [
+                    "A. 按下标随机访问第 k 个元素，时间复杂度 O(1)",
+                    "B. 在表头频繁插入和删除元素",
+                    "C. 无需扩容即可无限动态增长",
+                    "D. 已知前驱节点时在中间插入节点",
+                ],
+                "answer": "A. 按下标随机访问第 k 个元素，时间复杂度 O(1)",
+                "explanation": "数组内存连续，可通过首地址 + k×元素大小直接寻址；单链表随机访问需 O(n) 遍历。",
+            },
+            {
+                "question": "在单链表中，已知待插入位置的前驱节点指针 `prev`，在其后插入新节点 `node` 的时间复杂度是？",
+                "options": [
+                    "A. O(n)",
+                    "B. O(1)",
+                    "C. O(log n)",
+                    "D. O(n²)",
+                ],
+                "answer": "B. O(1)",
+                "explanation": "只需修改 `node.next = prev.next` 和 `prev.next = node` 两条指针，无需搬移元素。",
+            },
+            {
+                "question": "判断一个单链表是否存在环，空间复杂度为 O(1) 的经典算法是？",
+                "options": [
+                    "A. 用哈希表存储全部访问过的节点",
+                    "B. 将链表复制到数组再排序",
+                    "C. Floyd 快慢双指针（快指针每次走 2 步，慢指针每次走 1 步）",
+                    "D. 对链表做二分查找",
+                ],
+                "answer": "C. Floyd 快慢双指针（快指针每次走 2 步，慢指针每次走 1 步）",
+                "explanation": "若链表有环，快慢指针必在环内相遇，且仅占用常数级额外指针空间。",
+            },
+        ],
+        "栈与队列": [
+            {
+                "question": "栈（Stack）与队列（Queue）的核心数据进出原则分别是？",
+                "options": [
+                    "A. 栈先进先出（FIFO），队列后进先出（LIFO）",
+                    "B. 两者均为先进先出（FIFO）",
+                    "C. 两者均支持任意位置 O(1) 删除",
+                    "D. 栈后进先出（LIFO），队列先进先出（FIFO）",
+                ],
+                "answer": "D. 栈后进先出（LIFO），队列先进先出（FIFO）",
+                "explanation": "栈仅在栈顶入栈/出栈（LIFO），队列在队尾入队、队头出队（FIFO）。",
+            },
+            {
+                "question": "以下哪种典型场景最适合用栈（Stack）来求解？",
+                "options": [
+                    "A. 括号匹配校验与函数调用栈管理",
+                    "B. 图的广度优先搜索（BFS）",
+                    "C. 操作系统打印机按提交顺序排队打印",
+                    "D. 二叉树的层序遍历",
+                ],
+                "answer": "A. 括号匹配校验与函数调用栈管理",
+                "explanation": "括号嵌套满足“最近左括号最先匹配”的 LIFO 特性；BFS 与层序遍历则使用队列。",
+            },
+            {
+                "question": "在 Python 中实现高性能队列，为什么推荐使用 `collections.deque` 而不是 `list.pop(0)`？",
+                "options": [
+                    "A. list 无法存储整数以外的对象",
+                    "B. deque 队头出队 `popleft()` 为 O(1)，而 `list.pop(0)` 需移动后续所有元素为 O(n)",
+                    "C. deque 支持通过下标 O(1) 随机修改任意元素",
+                    "D. list 不能进行 append 操作",
+                ],
+                "answer": "B. deque 队头出队 `popleft()` 为 O(1)，而 `list.pop(0)` 需移动后续所有元素为 O(n)",
+                "explanation": "deque 底层为双向链表块结构，两端增删均为 O(1)。",
+            },
+        ],
+        "递归基础": [
+            {
+                "question": "编写一个能够正常终止的递归函数，必须具备的两个核心要素是？",
+                "options": [
+                    "A. 全局变量与死循环",
+                    "B. 至少两个 for 循环",
+                    "C. 明确的递归终止条件（基准情形）与不断向终止条件收敛的递推关系",
+                    "D. 必须使用多线程并发调用",
+                ],
+                "answer": "C. 明确的递归终止条件（基准情形）与不断向终止条件收敛的递推关系",
+                "explanation": "缺少基准情形或问题规模未收敛会导致无限递归并触发 RecursionError（栈溢出）。",
+            },
+            {
+                "question": "朴素递归计算斐波那契数列 `fib(n) = fib(n-1) + fib(n-2)` 效率极低的主要原因是？",
+                "options": [
+                    "A. 存在大量重复子问题计算，时间复杂度高达指数级 O(2ⁿ)",
+                    "B. 每次加法运算耗时 O(n)",
+                    "C. Python 不支持整数相加",
+                    "D. 递归只能计算偶数项",
+                ],
+                "answer": "A. 存在大量重复子问题计算，时间复杂度高达指数级 O(2ⁿ)",
+                "explanation": "引入记忆化缓存（如 `@lru_cache`）或改为迭代递推可将时间复杂度降至 O(n)。",
+            },
+            {
+                "question": "深度为 h 的递归调用过程，即使每层仅使用常数个局部变量，其空间复杂度一般为？",
+                "options": [
+                    "A. O(1)",
+                    "B. O(log h)",
+                    "C. O(h²)",
+                    "D. O(h)（来自系统函数调用栈帧开销）",
+                ],
+                "answer": "D. O(h)（来自系统函数调用栈帧开销）",
+                "explanation": "每一层尚未返回的递归调用都需在调用栈上保存栈帧，因此空间复杂度与最大递归深度成正比。",
+            },
+        ],
+        "树与二叉树": [
+            {
+                "question": "对一棵二叉搜索树（BST）进行哪种遍历，可以得到严格递增有序的节点序列？",
+                "options": [
+                    "A. 前序遍历（根-左-右）",
+                    "B. 中序遍历（左-根-右）",
+                    "C. 后序遍历（左-右-根）",
+                    "D. 层序遍历",
+                ],
+                "answer": "B. 中序遍历（左-根-右）",
+                "explanation": "BST 满足左子树全部小于根、右子树全部大于根，故中序遍历天然输出有序序列。",
+            },
+            {
+                "question": "一棵包含 n 个节点的二叉树，在最坏情况（退化为单支链）和平衡情况下的树高分别是？",
+                "options": [
+                    "A. O(log n) 与 O(1)",
+                    "B. O(n²) 与 O(n)",
+                    "C. O(n) 与 O(log n)",
+                    "D. O(n) 与 O(n)",
+                ],
+                "answer": "C. O(n) 与 O(log n)",
+                "explanation": "平衡二叉树（如 AVL、红黑树）通过旋转将高度维持在 O(log n)，防止退化为 O(n) 链表。",
+            },
+            {
+                "question": "在任意一棵非空二叉树中，度为 0 的叶子节点数 $n_0$ 与度为 2 的节点数 $n_2$ 满足什么关系？",
+                "options": [
+                    "A. $n_0 = n_2$",
+                    "B. $n_0 = 2n_2$",
+                    "C. $n_0 = n_2 - 1$",
+                    "D. $n_0 = n_2 + 1$",
+                ],
+                "answer": "D. $n_0 = n_2 + 1$",
+                "explanation": "由节点总数 n = n0+n1+n2 且边数 n-1 = n1+2n2 消去 n1 可得 n0 = n2 + 1。",
+            },
+        ],
+        "图与遍历": [
+            {
+                "question": "本系统知识点规划采用的 Kahn 拓扑排序算法，适用于哪类图结构？",
+                "options": [
+                    "A. 有向无环图（DAG）",
+                    "B. 任意带环无向图",
+                    "C. 负权环图",
+                    "D. 仅限完全二叉树",
+                ],
+                "answer": "A. 有向无环图（DAG）",
+                "explanation": "拓扑排序不断移除入度为 0 的节点，只有有向无环图（DAG）才存在完整的线性拓扑序列。",
+            },
+            {
+                "question": "在无权图中求解从起点到终点的最少边数最短路径，应优先选用哪种遍历算法？",
+                "options": [
+                    "A. 深度优先搜索（DFS）",
+                    "B. 广度优先搜索（BFS）",
+                    "C. 冒泡排序",
+                    "D. 中序遍历",
+                ],
+                "answer": "B. 广度优先搜索（BFS）",
+                "explanation": "BFS 按离起点的层数逐层扩展，首次到达目标节点时所经边数必然最少。",
+            },
+            {
+                "question": "对于包含 V 个顶点、E 条边的稀疏图（E 远小于 V²），哪种存储表示更节省内存？",
+                "options": [
+                    "A. 邻接矩阵 O(V²)",
+                    "B. 三维数组 O(V³)",
+                    "C. 邻接表 O(V + E)",
+                    "D. 满二叉树数组",
+                ],
+                "answer": "C. 邻接表 O(V + E)",
+                "explanation": "邻接表只为实际存在的边分配空间，面对稀疏图时比 O(V²) 的邻接矩阵高效得多。",
+            },
+        ],
+        "排序与查找": [
+            {
+                "question": "对长度为 n 的有序数组执行二分查找（Binary Search），其最坏时间复杂度是？",
+                "options": [
+                    "A. O(n)",
+                    "B. O(n log n)",
+                    "C. O(1)",
+                    "D. O(log n)",
+                ],
+                "answer": "D. O(log n)",
+                "explanation": "二分查找每次将搜索区间缩小一半，最多比较约 log₂(n) + 1 次即可确定结果。",
+            },
+            {
+                "question": "以下排序算法中，平均时间复杂度为 O(n log n) 且属于稳定排序的是？",
+                "options": [
+                    "A. 归并排序（Merge Sort）",
+                    "B. 快速排序（Quick Sort）",
+                    "C. 堆排序（Heap Sort）",
+                    "D. 选择排序（Selection Sort）",
+                ],
+                "answer": "A. 归并排序（Merge Sort）",
+                "explanation": "归并排序在合并相等元素时保留左半区元素在前，因此稳定且最坏时间复杂度也为 O(n log n)。",
+            },
+            {
+                "question": "Python 内置 `list.sort()` 与 `sorted()` 底层采用的 Timsort 算法具有什么特点？",
+                "options": [
+                    "A. 不稳定排序且最坏复杂度 O(n²)",
+                    "B. 融合归并排序与插入排序，稳定且对部分有序数据可接近 O(n)",
+                    "C. 仅能对纯整数列表排序",
+                    "D. 必须依赖外部数据库完成排序",
+                ],
+                "answer": "B. 融合归并排序与插入排序，稳定且对部分有序数据可接近 O(n)",
+                "explanation": "Timsort 识别数据中已有的有序片段（run）并归并，在工程实际数据上表现极佳且稳定。",
+            },
+        ],
+        # ================= MySQL (7 个节点) =================
+        "关系数据库基础": [
+            {
+                "question": "关系数据库中，主键（PRIMARY KEY）必须满足哪两项核心实体完整性约束？",
+                "options": [
+                    "A. 可以为空（NULL）且允许重复",
+                    "B. 必须为字符串类型",
+                    "C. 非空（NOT NULL）且值在表内唯一（UNIQUE）",
+                    "D. 只能由单个整型列构成，不能使用复合主键",
+                ],
+                "answer": "C. 非空（NOT NULL）且值在表内唯一（UNIQUE）",
+                "explanation": "实体完整性规定主键唯一标识每一行记录，既不可重复也不允许为 NULL。",
+            },
+            {
+                "question": "数据库设计中，外键（FOREIGN KEY）主要用于保障哪类数据完整性？",
+                "options": [
+                    "A. 提高全表模糊查询速度",
+                    "B. 加密磁盘上的数据文件",
+                    "C. 自动压缩表体积",
+                    "D. 参照完整性，防止子表出现指向不存在父记录的孤立数据",
+                ],
+                "answer": "D. 参照完整性，防止子表出现指向不存在父记录的孤立数据",
+                "explanation": "外键约束子表列值必须存在于父表对应主键/唯一键中，确保关联数据一致。",
+            },
+            {
+                "question": "关系数据库第三范式（3NF）的核心目标是消除？",
+                "options": [
+                    "A. 非主属性对主键的传递函数依赖，减少数据冗余与更新异常",
+                    "B. 表中的所有索引",
+                    "C. 表与表之间的关联关系",
+                    "D. 主键自增特性",
+                ],
+                "answer": "A. 非主属性对主键的传递函数依赖，减少数据冗余与更新异常",
+                "explanation": "满足 2NF 且不存在非主属性传递依赖于码的表符合 3NF。",
+            },
+        ],
+        "建库与建表": [
+            {
+                "question": "在 MySQL 中存储包含中文及 Emoji 表情的文本字段时，推荐使用的字符集是？",
+                "options": [
+                    "A. latin1",
+                    "B. utf8mb4",
+                    "C. ascii",
+                    "D. utf8（utf8mb3）",
+                ],
+                "answer": "B. utf8mb4",
+                "explanation": "MySQL 历史上的 utf8 实际仅支持 3 字节字符，无法存 4 字节 Emoji；utf8mb4 才是完整的 UTF-8。",
+            },
+            {
+                "question": "建表时 `CHAR(10)` 与 `VARCHAR(10)` 的核心存储区别是？",
+                "options": [
+                    "A. CHAR 只能存数字，VARCHAR 只能存英文",
+                    "B. VARCHAR 长度固定不可变",
+                    "C. CHAR 定长存储适合固定长度编码，VARCHAR 变长存储按实际字符长度+长度前缀占空间",
+                    "D. 两者在磁盘存储上完全没有任何区别",
+                ],
+                "answer": "C. CHAR 定长存储适合固定长度编码，VARCHAR 变长存储按实际字符长度+长度前缀占空间",
+                "explanation": "对于手机号、MD5 等定长字符串用 CHAR 更高效，对于标题、简介等变长文本应使用 VARCHAR。",
+            },
+            {
+                "question": "在 MySQL 8.0 中，需要支持事务、行级锁与外键约束时，建表应选用的存储引擎是？",
+                "options": [
+                    "A. MyISAM",
+                    "B. MEMORY",
+                    "C. CSV",
+                    "D. InnoDB",
+                ],
+                "answer": "D. InnoDB",
+                "explanation": "InnoDB 是 MySQL 默认存储引擎，完整支持 ACID 事务、行级锁、MVCC 和外键。",
+            },
+        ],
+        "基础查询": [
+            {
+                "question": "在 SQL 中，判断某字段 `next_review_date` 是否为空值（NULL），正确写法是？",
+                "options": [
+                    "A. WHERE next_review_date IS NULL",
+                    "B. WHERE next_review_date = NULL",
+                    "C. WHERE next_review_date == 'NULL'",
+                    "D. WHERE next_review_date != ''",
+                ],
+                "answer": "A. WHERE next_review_date IS NULL",
+                "explanation": "SQL 采用三值逻辑，任何值与 NULL 做 `=` 比较结果均为 UNKNOWN，必须用 `IS NULL` / `IS NOT NULL`。",
+            },
+            {
+                "question": "以下 SQL 语句的标准逻辑执行顺序是？",
+                "options": [
+                    "A. SELECT → FROM → WHERE → ORDER BY → LIMIT",
+                    "B. FROM → WHERE → SELECT → ORDER BY → LIMIT",
+                    "C. WHERE → FROM → ORDER BY → SELECT → LIMIT",
+                    "D. LIMIT → SELECT → FROM → WHERE → ORDER BY",
+                ],
+                "answer": "B. FROM → WHERE → SELECT → ORDER BY → LIMIT",
+                "explanation": "数据库先确定数据源（FROM）并过滤行（WHERE），再投影列（SELECT），最后排序（ORDER BY）和截断（LIMIT）。",
+            },
+            {
+                "question": "在 `SELECT ... FROM t LIMIT 10 OFFSET 20;` 中，返回的记录区间是？",
+                "options": [
+                    "A. 第 1 到第 10 条",
+                    "B. 第 11 到第 20 条",
+                    "C. 跳过前 20 条，返回第 21 到第 30 条",
+                    "D. 跳过前 10 条，返回 20 条",
+                ],
+                "answer": "C. 跳过前 20 条，返回第 21 到第 30 条",
+                "explanation": "OFFSET 指定跳过行数，LIMIT 指定最多返回行数。",
+            },
+        ],
+        "多表关联": [
+            {
+                "question": "`LEFT JOIN`（左外连接）与 `INNER JOIN`（内连接）的本质区别在于？",
+                "options": [
+                    "A. LEFT JOIN 会保留右表全部未匹配行",
+                    "B. INNER JOIN 会返回两表的笛卡尔积",
+                    "C. LEFT JOIN 不需要 ON 连接条件",
+                    "D. LEFT JOIN 会保留左表所有记录，右表无匹配项时对应列以 NULL 填充",
+                ],
+                "answer": "D. LEFT JOIN 会保留左表所有记录，右表无匹配项时对应列以 NULL 填充",
+                "explanation": "INNER JOIN 仅返回两表均满足连接条件的交集行；LEFT JOIN 以左表为驱动表保留全量左表行。",
+            },
+            {
+                "question": "在使用 `LEFT JOIN` 时，如果把右表的过滤条件误写在 `WHERE` 而非 `ON` 中（如 `WHERE b.status='done'`），可能导致什么后果？",
+                "options": [
+                    "A. 右表为 NULL 的未匹配行被 WHERE 过滤掉，LEFT JOIN 退化为 INNER JOIN",
+                    "B. 语法直接报错无法运行",
+                    "C. 左表记录被复制两倍",
+                    "D. 数据库自动创建新索引",
+                ],
+                "answer": "A. 右表为 NULL 的未匹配行被 WHERE 过滤掉，LEFT JOIN 退化为 INNER JOIN",
+                "explanation": "WHERE 在连接完成后过滤结果集，若要求右表列等于某非空值则会剔除左表未匹配行。",
+            },
+            {
+                "question": "两张表做关联查询时，若完全漏写 `ON` 连接条件且使用 `CROSS JOIN` 或逗号连接，会产生什么结果？",
+                "options": [
+                    "A. 只返回第一行",
+                    "B. 产生行数为 m × n 的笛卡尔积，极易拖垮数据库性能",
+                    "C. 自动按主键等值关联",
+                    "D. 返回空结果集",
+                ],
+                "answer": "B. 产生行数为 m × n 的笛卡尔积，极易拖垮数据库性能",
+                "explanation": "缺少连接条件会导致左表每行与右表每行两两组合。",
+            },
+        ],
+        "聚合与子查询": [
+            {
+                "question": "在包含 `GROUP BY` 的查询中，`WHERE` 与 `HAVING` 的核心分工是？",
+                "options": [
+                    "A. 两者完全等价，可随意互换",
+                    "B. HAVING 在分组前过滤，WHERE 在分组后过滤",
+                    "C. WHERE 在分组前过滤原始行且不能用聚合函数，HAVING 在分组后对聚合结果过滤",
+                    "D. WHERE 只能用于数值列，HAVING 只能用于字符串列",
+                ],
+                "answer": "C. WHERE 在分组前过滤原始行且不能用聚合函数，HAVING 在分组后对聚合结果过滤",
+                "explanation": "应尽量把行级过滤放在 WHERE 中提前减少参与分组的数据量，再用 HAVING 筛选 `COUNT(*)` / `AVG()` 条件。",
+            },
+            {
+                "question": "关于 `COUNT(*)` 与 `COUNT(col)` 的统计差异，下列说法正确的是？",
+                "options": [
+                    "A. COUNT(*) 会忽略全为 NULL 的行",
+                    "B. COUNT(col) 会把 NULL 值也计入总数",
+                    "C. COUNT(col) 只能统计整型列",
+                    "D. COUNT(*) 统计所有行数，而 COUNT(col) 会跳过 col 为 NULL 的记录",
+                ],
+                "answer": "D. COUNT(*) 统计所有行数，而 COUNT(col) 会跳过 col 为 NULL 的记录",
+                "explanation": "聚合函数 SUM/AVG/COUNT(col) 均忽略列值为 NULL 的行，仅 COUNT(*) 按行计数。",
+            },
+            {
+                "question": "当子查询返回集合较大且可能包含 NULL 值时，使用 `NOT EXISTS` 替代 `NOT IN` 的主要原因是？",
+                "options": [
+                    "A. 子查询含 NULL 时 NOT IN 会因三值逻辑返回空集，且 NOT EXISTS 可更好利用索引短路",
+                    "B. MySQL 不支持 NOT IN 语法",
+                    "C. NOT EXISTS 会自动去重并排序",
+                    "D. NOT IN 只能用于单表查询",
+                ],
+                "answer": "A. 子查询含 NULL 时 NOT IN 会因三值逻辑返回空集，且 NOT EXISTS 可更好利用索引短路",
+                "explanation": "`x NOT IN (1, NULL)` 等价于 `x != 1 AND x != NULL`，恒为 UNKNOWN，极易引发线上隐蔽 Bug。",
+            },
+        ],
+        "索引与优化": [
+            {
+                "question": "MySQL InnoDB 存储引擎默认索引采用哪种数据结构？",
+                "options": [
+                    "A. 单向链表",
+                    "B. B+ 树（多路平衡搜索树，叶子节点有序相连）",
+                    "C. 二叉堆",
+                    "D. 邻接矩阵",
+                ],
+                "answer": "B. B+ 树（多路平衡搜索树，叶子节点有序相连）",
+                "explanation": "B+ 树扇出大、树高极低（减少磁盘 I/O），且叶子节点链表天然支持高效范围查询。",
+            },
+            {
+                "question": "建立联合索引 `INDEX idx_abc (a, b, c)` 后，以下哪条 WHERE 条件最可能违反最左前缀原则导致索引失效？",
+                "options": [
+                    "A. WHERE a = 1 AND b = 2",
+                    "B. WHERE a = 1 AND b = 2 AND c = 3",
+                    "C. WHERE b = 2 AND c = 3（缺少最左列 a）",
+                    "D. WHERE a = 1",
+                ],
+                "answer": "C. WHERE b = 2 AND c = 3（缺少最左列 a）",
+                "explanation": "B+ 树联合索引先按 a 排序、再按 b、再按 c，跳过最左列 a 无法直接定位索引区间。",
+            },
+            {
+                "question": "使用 `EXPLAIN` 分析慢查询时，哪项最直接说明发生了“全表扫描”亟待优化？",
+                "options": [
+                    "A. type = const",
+                    "B. type = ref",
+                    "C. type = eq_ref",
+                    "D. type = ALL",
+                ],
+                "answer": "D. type = ALL",
+                "explanation": "EXPLAIN 访问类型由优到差大致为 const > eq_ref > ref > range > index > ALL，ALL 代表全表扫描。",
+            },
+        ],
+        "事务与隔离": [
+            {
+                "question": "数据库事务的 ACID 四大特性分别指？",
+                "options": [
+                    "A. 原子性（Atomicity）、一致性（Consistency）、隔离性（Isolation）、持久性（Durability）",
+                    "B. 可用性、并发性、索引性、分布式",
+                    "C. 自动性、压缩性、完整性、去重性",
+                    "D. 异步性、缓存性、幂等性、延迟性",
+                ],
+                "answer": "A. 原子性（Atomicity）、一致性（Consistency）、隔离性（Isolation）、持久性（Durability）",
+                "explanation": "InnoDB 通过 undo log 保障原子性、redo log 保障持久性、锁与 MVCC 保障隔离性，共同维持业务一致性。",
+            },
+            {
+                "question": "MySQL InnoDB 的默认事务隔离级别是？",
+                "options": [
+                    "A. READ UNCOMMITTED（读未提交）",
+                    "B. REPEATABLE READ（可重复读）",
+                    "C. READ COMMITTED（读已提交）",
+                    "D. SERIALIZABLE（串行化）",
+                ],
+                "answer": "B. REPEATABLE READ（可重复读）",
+                "explanation": "InnoDB 默认为可重复读，借助 MVCC 快照读与间隙锁（Gap Lock）在绝大多数场景下也能防止幻读。",
+            },
+            {
+                "question": "一个事务读到了另一个并发事务尚未提交、随后又回滚的数据，这种并发异常被称为？",
+                "options": [
+                    "A. 幻读（Phantom Read）",
+                    "B. 不可重复读（Non-repeatable Read）",
+                    "C. 脏读（Dirty Read）",
+                    "D. 死锁（Deadlock）",
+                ],
+                "answer": "C. 脏读（Dirty Read）",
+                "explanation": "读到未提交的“脏”数据称为脏读，将隔离级别提升至 READ COMMITTED 及以上即可彻底避免。",
+            },
+        ],
+    }
+
+
+def get_mock_sample_questions_zyh(node_name: str, subject: str = "") -> list[dict[str, Any]]:
+    """根据知识点名返回真实工科专业单选题；未知自定义节点则返回通用计算机工程基础题。"""
+    bank = get_node_question_bank_zyh()
+    matched = bank.get(node_name)
+    if matched is None:
+        # 模糊匹配后缀（例如自定义路线带学科前缀 "操作系统·核心概念"）
+        for key, qs in bank.items():
+            if key in node_name or node_name in key:
+                matched = qs
+                break
+
+    if matched is None:
+        subj_label = subject or "计算机工程"
+        matched = [
+            {
+                "question": f"在学习【{subj_label} - {node_name}】时，设计自动化单元测试最核心的验收原则是？",
+                "options": [
+                    "A. 只测试最简单的正常输入，忽略边界值",
+                    "B. 让测试用例互相依赖全局状态以节省代码",
+                    "C. 同时覆盖正常路径、空值/越界等边界输入与异常回滚，且用例可独立重复运行",
+                    "D. 只要程序能启动就无需断言返回值",
+                ],
+                "answer": "C. 同时覆盖正常路径、空值/越界等边界输入与异常回滚，且用例可独立重复运行",
+                "explanation": "高质量单元测试应具备独立性、可重复性与边界覆盖能力，确保重构不引入回归缺陷。",
+            },
+            {
+                "question": f"在实现【{node_name}】相关模块并做性能调优时，最科学的工程排查流程是？",
+                "options": [
+                    "A. 凭直觉先重写全部底层代码",
+                    "B. 先通过基准测试与剖析（Profiling）定位真实热点瓶颈，再针对性优化并对比前后耗时",
+                    "C. 把所有函数合并成一个超长函数以减少调用开销",
+                    "D. 关闭全部异常捕获逻辑",
+                ],
+                "answer": "B. 先通过基准测试与剖析（Profiling）定位真实热点瓶颈，再针对性优化并对比前后耗时",
+                "explanation": "过早优化是万恶之源，应以实测数据定位关键路径瓶颈后再进行算法或数据结构级优化。",
+            },
+            {
+                "question": f"在团队协作开发【{node_name}】模块时，防止多分支合并冲突与配置泄漏的最佳实践是？",
+                "options": [
+                    "A. 所有成员直接向 main 分支强推代码",
+                    "B. 把本机密钥与数据库二进制文件全部提交进 Git 仓库",
+                    "C. 从不拉取远端更新，最后一天统一覆盖",
+                    "D. 按模块划清接口契约与开发分支，敏感配置放入 .env 并通过 .gitignore 隔离",
+                ],
+                "answer": "D. 按模块划清接口契约与开发分支，敏感配置放入 .env 并通过 .gitignore 隔离",
+                "explanation": "清晰接口契约、分支隔离与环境变量配置管理是现代软件工程的基础规范。",
+            },
+        ]
+
+    return [dict(item, id=idx) for idx, item in enumerate(matched, start=1)]

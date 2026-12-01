@@ -1,15 +1,16 @@
-# CS-Planner 高定暗黑赛车遥测风主题（灵感源自 landonorris.com · OFF+BRAND Awwwards SOTY）
-# 核心视觉：哑光碳纤维炭黑 (#111112) × 标志性荧光青柠 (#D2FF00) × 几何先锋字体
+# CS-Planner —— LN4 碳纤维暗黑 × 荧光青柠高定视觉主题（赵殷昊维护）
+# 灵感源自 landonorris.com（OFF+BRAND / Awwwards SOTY）：深炭黑基底 + 荧光青柠点睛 + 高对比度工业排版
+# 采用纯本地系统字体族（sans-serif / monospace），避免国内或离线教室网络加载外链字体阻塞首屏
 
 [theme]
 base = "dark"
-showWidgetBorder = true
 showSidebarBorder = true
+showWidgetBorder = true
 baseRadius = "6px"
 buttonRadius = "4px"
-font = "'Space Grotesk':https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap"
-headingFont = "'Syne':https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&display=swap"
-codeFont = "'JetBrains Mono':https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&display=swap"
+font = "sans-serif"
+headingFont = "sans-serif"
+codeFont = "monospace"
 baseFontSize = 14
 baseFontWeight = 400
 codeFontSize = "13px"

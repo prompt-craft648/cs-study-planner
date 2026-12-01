@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
 r"""
 阶段五全系统端到端集成测试、破坏性压测与红线巡检脚本（赵殷昊维护）。
-覆盖 5 大验证：
+覆盖 6 大验证：
 1. 彻底断网 / API 超时降级兜底压测；
-2. 无 API Key 离线运行压测；
+2. 无 API Key 离线运行压测与 21 节点真实工科专业题库 + 选项洗牌 + 密钥脱敏检验；
 3. 极端与非法输入容错压测（空值、乱码、SQL 注入字符、负数/超界数值）；
-4. 删库冷启动 + 7 步全闭环 + Markdown/Word 报告导出校验；
+4. 删库冷启动 + 7 步全闭环 + 遗忘曲线今日对齐 + CRUD 删除/归类/重置库 + 考试倒排 + Word/MD 导出校验；
 5. 全项目 AST 红线巡检（_zyh / _lz 函数后缀、docstring 覆盖、无硬编码密钥）。
 
 运行方式：.\.venv\Scripts\python.exe -X utf8 scripts/test_e2e_zyh.py
@@ -34,11 +34,16 @@ from services.ai_helper import (
     generate_learning_roadmap_zyh,
     generate_node_quiz_zyh,
     generate_readme_guide_zyh,
+    mask_secret_zyh,
+    shuffle_quiz_options_zyh,
     test_ai_connection_zyh,
 )
 from services.data_bridge import (
     add_local_resource_zyh,
     apply_quiz_and_update_zyh,
+    assign_resource_subject_zyh,
+    delete_resource_zyh,
+    delete_subject_zyh,
     ensure_backend_db_zyh,
     generate_initial_plan_zyh,
     load_due_reviews_zyh,
@@ -50,22 +55,39 @@ from services.data_bridge import (
     load_subjects_zyh,
     load_tasks_zyh,
     persist_resource_note_zyh,
+    reset_demo_database_zyh,
     save_generated_roadmap_zyh,
     search_resources_bridge_zyh,
     toggle_task_done_zyh,
     trigger_dynamic_replan_zyh,
 )
 from services.exporter import build_docx_report_bytes_zyh, build_markdown_report_zyh
+from services.mock_provider import get_mock_sample_questions_zyh, get_node_question_bank_zyh
 from ui.dashboard import (
     build_mastery_figure_zyh,
     build_quiz_trend_figure_zyh,
     build_retention_figure_zyh,
 )
 from ui.export_view import check_backend_ready_zyh
+from ui.planner_view import calc_exam_budget_hint_zyh
 
 
 def test_offline_and_timeout_stress_zyh(tmp_db: str) -> None:
-    """压测 1：模拟彻底断网与超时，验证检索缓存降级与 AI 离线兜底均不崩溃。"""
+    """压测 1：模拟彻底断网与超时，验证检索缓存降级、真实专业题库、选项洗牌与密钥脱敏。"""
+    assert mask_secret_zyh("") == "未配置"
+    assert mask_secret_zyh("abcdef1234567890") == "****7890"
+    assert "abcdef" not in mask_secret_zyh("abcdef1234567890")
+
+    bank = get_node_question_bank_zyh()
+    assert len(bank) == 21, f"专业题库应覆盖 21 个默认节点，实际 {len(bank)}"
+    answer_letters = set()
+    for node_name, qs in bank.items():
+        assert len(qs) == 3, f"{node_name} 题量应为 3"
+        for q in qs:
+            assert len(q["options"]) == 4 and q["answer"] in q["options"]
+            answer_letters.add(q["answer"][0])
+    assert answer_letters == {"A", "B", "C", "D"}, f"答案分布应覆盖 A/B/C/D，实际 {answer_letters}"
+
     with patch("requests.get", side_effect=requests.ConnectionError("模拟断网")), patch(
         "services.ai_helper.load_env_config_zyh",
         return_value={"AI_API_KEY": "", "AI_BASE_URL": "", "AI_MODEL": "", "GITHUB_TOKEN": ""},
@@ -94,10 +116,16 @@ def test_offline_and_timeout_stress_zyh(tmp_db: str) -> None:
         rm = generate_learning_roadmap_zyh("计算机网络", "掌握 TCP/IP")
         assert rm["ok"] is True and rm["mode"] == "offline" and len(rm["nodes"]) == 6
 
-        qz = generate_node_quiz_zyh("计算机网络", "TCP三次握手", "连接建立机制", num_questions=3)
+        qz = generate_node_quiz_zyh("Python核心", "函数基础", "掌握形参与作用域", num_questions=3)
         assert qz["ok"] is True and qz["mode"] == "offline" and len(qz["questions"]) == 3
         for q in qz["questions"]:
             assert len(q["options"]) == 4 and q["answer"] in q["options"]
+            shuffled = shuffle_quiz_options_zyh(q, seed_key="test-seed")
+            assert shuffled["answer"] in shuffled["options"]
+            assert [o[:2] for o in shuffled["options"]] == ["A.", "B.", "C.", "D."]
+
+        sample_custom = get_mock_sample_questions_zyh("TCP三次握手", subject="计算机网络")
+        assert len(sample_custom) == 3 and all("SM-2" not in q["question"] for q in sample_custom)
 
 
 def test_invalid_inputs_stress_zyh(tmp_db: str) -> None:
@@ -106,14 +134,12 @@ def test_invalid_inputs_stress_zyh(tmp_db: str) -> None:
     sqli_res = search_resources_bridge_zyh("' OR 1=1 --", prefer_live=False, db_path=tmp_db)
     assert sqli_res["items"] == []
 
-    # 非法学时重排应失败并保护原有日程
     before_tasks = load_tasks_zyh("Python核心", db_path=tmp_db)
     for bad_hours in (-5.0, 0.0, 9999.0):
         bad_replan = trigger_dynamic_replan_zyh("Python核心", bad_hours, db_path=tmp_db)
         assert bad_replan["ok"] is False
     assert load_tasks_zyh("Python核心", db_path=tmp_db) == before_tasks
 
-    # 不存在节点与非法分数
     bad_fb = apply_quiz_and_update_zyh(-999, 0.5, 3, 1, [], db_path=tmp_db)
     assert not bad_fb.get("after")
     nodes = load_nodes_zyh("Python核心", db_path=tmp_db)
@@ -125,13 +151,33 @@ def test_invalid_inputs_stress_zyh(tmp_db: str) -> None:
     assert persist_resource_note_zyh(1, "invalid_status", "note", db_path=tmp_db) is False
     assert add_local_resource_zyh({"title": "", "url": ""}, db_path=tmp_db) == 0
     assert load_recommended_resources_zyh(-999, db_path=tmp_db)["items"] == []
+    assert assign_resource_subject_zyh(-1, "Python核心", db_path=tmp_db) is False
+    assert delete_resource_zyh(-1, db_path=tmp_db) is False
+    assert delete_subject_zyh("不存在的学科", db_path=tmp_db) is False
 
 
 def test_cold_start_full_loop_zyh(tmp_db: str) -> None:
-    """压测 3：删库冷启动 -> 建路线 -> 排程 -> 低分补弱 -> 高分加速 -> 打卡 -> 导出 Word/MD。"""
+    """压测 3：冷启动 -> 建路线 -> 排程 -> 低分补弱 -> 高分加速 -> 打卡联动 -> 曲线对齐 -> CRUD -> 导出校验。"""
     assert ensure_backend_db_zyh(tmp_db) is True
     subjects, connected = load_subjects_zyh(tmp_db)
     assert connected is True and subjects == ["Python核心", "数据结构", "MySQL"]
+
+    # 校验遗忘曲线 D+0 与到期提醒 current_retention 严格一致
+    py_nodes = load_nodes_zyh("Python核心", db_path=tmp_db)
+    due = load_due_reviews_zyh("Python核心", db_path=tmp_db)
+    assert len(due) >= 1
+    for d_node in due:
+        aligned = load_retention_curve_zyh(
+            d_node["ef"], d_node["interval_days"], days_ahead=14, last_reviewed_at=d_node["last_reviewed_at"]
+        )
+        assert len(aligned) == 15
+        assert aligned[0]["retention"] == d_node["current_retention"], (
+            f"D+0 保留率不一致: curve={aligned[0]['retention']} vs due={d_node['current_retention']}"
+        )
+
+    # 考试倒排预算测算校验
+    budget = calc_exam_budget_hint_zyh(py_nodes, date.today() + timedelta(days=5), 1.0)
+    assert budget["remaining_hours"] > 0 and budget["days_left"] == 5 and budget["on_track"] is False
 
     # 无 Key 离线创建新学科路线并入库、排程
     with patch(
@@ -167,20 +213,50 @@ def test_cold_start_full_loop_zyh(tmp_db: str) -> None:
     assert replan_fast["ok"] is True
     assert not any(t["node_id"] == saved_ids[0] and t["task_type"] == "learn" for t in replan_fast["tasks"])
 
-    # 打卡任务持久化 + 重排保留已完成任务
-    first_tid = replan_fast["tasks"][0]["id"]
-    assert toggle_task_done_zyh(first_tid, True, db_path=tmp_db) is True
+    # 打卡持久化 + pending 节点自动推进为 learning + 重排保留已完成任务
+    first_task = replan_fast["tasks"][0]
+    assert toggle_task_done_zyh(first_task["id"], True, db_path=tmp_db, node_id=first_task["node_id"]) is True
+    os_nodes_after = load_nodes_zyh("操作系统", db_path=tmp_db)
+    ticked_node = next(n for n in os_nodes_after if n["id"] == first_task["node_id"])
+    assert ticked_node["status"] == "learning"
     after_replan = trigger_dynamic_replan_zyh("操作系统", 1.0, trigger_reason="hours_changed", db_path=tmp_db)
     assert after_replan["ok"] is True
     all_os_tasks = load_tasks_zyh("操作系统", db_path=tmp_db)
-    assert any(t["id"] == first_tid and t["completed"] == 1 for t in all_os_tasks)
+    assert any(t["id"] == first_task["id"] and t["completed"] == 1 for t in all_os_tasks)
+
+    # 跨学科资源归类 + 删除资源 + 级联删除学科
+    assert add_local_resource_zyh(
+        {
+            "title": "临时跨学科仓库",
+            "url": "https://github.com/example/temp-repo",
+            "source": "github",
+            "subject": "跨学科关键词",
+            "description": "用于测试归类与删除",
+            "stars": 120,
+            "language": "Python",
+            "difficulty": "beginner",
+            "tags": ["tutorial"],
+            "quality_score": 82.0,
+            "status": "todo",
+            "notes": "",
+            "updated_at": date.today().isoformat(),
+        },
+        db_path=tmp_db,
+    ) == 1
+    all_res = load_resources_zyh(subject="", db_path=tmp_db)
+    temp_res = next(r for r in all_res if r["url"] == "https://github.com/example/temp-repo")
+    assert assign_resource_subject_zyh(temp_res["id"], "Python核心", db_path=tmp_db) is True
+    assert any(r["id"] == temp_res["id"] for r in load_resources_zyh(subject="Python核心", db_path=tmp_db))
+    assert delete_resource_zyh(temp_res["id"], db_path=tmp_db) is True
+    assert not any(r["id"] == temp_res["id"] for r in load_resources_zyh(subject="", db_path=tmp_db))
+
+    assert delete_subject_zyh("操作系统", db_path=tmp_db) is True
+    subjs_after_del, _ = load_subjects_zyh(tmp_db)
+    assert "操作系统" not in subjs_after_del
 
     # 看板图表 + 推荐 + Markdown/Word 导出校验
-    py_nodes = load_nodes_zyh("Python核心", db_path=tmp_db)
     py_tasks = load_tasks_zyh("Python核心", db_path=tmp_db)
     py_hist = load_quiz_history_zyh("Python核心", db_path=tmp_db)
-    due = load_due_reviews_zyh("Python核心", db_path=tmp_db)
-    assert len(due) >= 1
     curve = load_retention_curve_zyh(2.5, 6, 14)
     assert len(curve) == 15 and curve[0]["retention"] == 100
     build_retention_figure_zyh(py_nodes)
@@ -197,6 +273,11 @@ def test_cold_start_full_loop_zyh(tmp_db: str) -> None:
     docx_bytes = build_docx_report_bytes_zyh("Python核心", py_nodes, py_tasks, py_hist, due_nodes=due)
     parsed_doc = Document(io.BytesIO(docx_bytes))
     assert len(parsed_doc.paragraphs) >= 6 and len(parsed_doc.tables) == 2
+
+    # 一键重置演示库校验
+    assert reset_demo_database_zyh(tmp_db) is True
+    reset_subjs, reset_conn = load_subjects_zyh(tmp_db)
+    assert reset_conn is True and reset_subjs == ["Python核心", "数据结构", "MySQL"]
 
 
 def test_project_redlines_zyh() -> tuple[int, int]:
@@ -246,7 +327,7 @@ def main_zyh() -> None:
     print(
         f"阶段五全量压测与红线巡检全部通过！\n"
         f"- 函数命名与注释全检：赵殷昊 {zyh_cnt} 个 (_zyh) + 李政 {lz_cnt} 个 (_lz)，共 {zyh_cnt + lz_cnt} 个，0 违规，0 硬编码密钥\n"
-        f"- 压测覆盖：断网缓存降级、无 Key 离线兜底、SQL 注入与非法数值容错、删库冷启动全闭环、Word/Markdown 导出校验"
+        f"- 压测覆盖：断网缓存降级、21节点专业题库/洗牌/密钥脱敏、曲线今日对齐、CRUD删除与归类、考试倒排、一键重置演示库、Word/MD 导出"
     )
 
 

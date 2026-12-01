@@ -1,34 +1,53 @@
 # -*- coding: utf-8 -*-
 """
 AI 助学服务层（赵殷昊维护）。
-提供环境变量读取、GitHub README 中文导读、任意计算机学科路线生成、
-知识点 AI 出题与 API 连通测试；在未配置 API Key 或网络异常时，
-全部能力均自动降级为高质量本地离线兜底方案，确保系统与演示零崩溃。
+提供基于项目绝对路径的环境变量读取、密钥脱敏、GitHub README 中文导读、
+任意计算机学科路线生成、知识点 AI 出题（含选项随机洗牌）与 API 连通测试；
+在未配置 API Key 或网络异常时，全部能力均自动降级为真实工科专业离线题库与结构化兜底方案。
 所有自定义函数严格以 _zyh 结尾。
 """
 
+import hashlib
 import json
+import logging
 import os
+import random
 import re
 from typing import Any
 from urllib.parse import urlparse
 
 import requests
 
+from services.mock_provider import get_mock_sample_questions_zyh
 
-def load_env_config_zyh(env_path: str = ".env") -> dict[str, str]:
-    """安全读取环境变量及本地 .env 文件中的 AI 与 GitHub 配置。"""
+LOGGER = logging.getLogger(__name__)
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DEFAULT_ENV_PATH = os.path.join(PROJECT_ROOT, ".env")
+
+
+def mask_secret_zyh(secret: str) -> str:
+    """对敏感 API Key 做前端脱敏展示，仅保留末尾 4 位，防止明文密钥回传浏览器。"""
+    cleaned = secret.strip() if isinstance(secret, str) else ""
+    if not cleaned:
+        return "未配置"
+    if len(cleaned) <= 4:
+        return "****"
+    return f"****{cleaned[-4:]}"
+
+
+def load_env_config_zyh(env_path: str = DEFAULT_ENV_PATH) -> dict[str, str]:
+    """安全读取环境变量及项目根目录 .env 文件中的 AI 与 GitHub 配置。"""
     keys = ("AI_API_KEY", "AI_BASE_URL", "AI_MODEL", "GITHUB_TOKEN")
     config = {
         "AI_API_KEY": os.environ.get("AI_API_KEY", "").strip(),
-        "AI_BASE_URL": os.environ.get("AI_BASE_URL", "").strip() or "https://api.deepseek.com/v1",
-        "AI_MODEL": os.environ.get("AI_MODEL", "").strip() or "deepseek-chat",
+        "AI_BASE_URL": os.environ.get("AI_BASE_URL", "").strip() or "https://open.bigmodel.cn/api/paas/v4/",
+        "AI_MODEL": os.environ.get("AI_MODEL", "").strip() or "glm-4-flash",
         "GITHUB_TOKEN": os.environ.get("GITHUB_TOKEN", "").strip(),
     }
 
     try:
         if env_path and os.path.isfile(env_path):
-            with open(env_path, "r", encoding="utf-8") as stream:
+            with open(env_path, "r", encoding="utf-8-sig") as stream:
                 for raw_line in stream:
                     line = raw_line.strip()
                     if not line or line.startswith("#") or "=" not in line:
@@ -38,8 +57,8 @@ def load_env_config_zyh(env_path: str = ".env") -> dict[str, str]:
                     v = v.strip().strip('"').strip("'")
                     if k in keys and v and not os.environ.get(k):
                         config[k] = v
-    except OSError:
-        pass
+    except OSError as exc:
+        LOGGER.warning("读取 .env 配置文件失败: %s", exc)
     return config
 
 
@@ -67,6 +86,40 @@ def extract_json_block_zyh(raw_text: str) -> Any:
     raise ValueError("未找到合法 JSON 结构")
 
 
+def shuffle_quiz_options_zyh(question: dict[str, Any], seed_key: str = "") -> dict[str, Any]:
+    """打乱单选题的选项内容并重新按 A./B./C./D. 编号，确保正确答案位置分布均匀。"""
+    opts = list(question.get("options") or [])
+    ans = str(question.get("answer") or "")
+    if len(opts) < 2 or ans not in opts:
+        return dict(question)
+
+    strip_re = re.compile(r"^[A-Da-d][\.、\)\s]+")
+    bodies = [strip_re.sub("", str(o)).strip() for o in opts]
+    ans_idx = opts.index(ans)
+    pairs = [(body, idx == ans_idx) for idx, body in enumerate(bodies)]
+
+    rng = random.Random()
+    if seed_key:
+        digest = int(hashlib.sha256(seed_key.encode("utf-8")).hexdigest()[:12], 16)
+        rng.seed(digest)
+    rng.shuffle(pairs)
+
+    letters = ["A", "B", "C", "D", "E", "F"]
+    new_opts: list[str] = []
+    new_ans = ""
+    for i, (body, is_correct) in enumerate(pairs):
+        prefix = letters[i] if i < len(letters) else str(i + 1)
+        formatted = f"{prefix}. {body}"
+        new_opts.append(formatted)
+        if is_correct:
+            new_ans = formatted
+
+    updated = dict(question)
+    updated["options"] = new_opts
+    updated["answer"] = new_ans or new_opts[0]
+    return updated
+
+
 def call_llm_json_zyh(
     system_prompt: str,
     user_prompt: str,
@@ -78,8 +131,8 @@ def call_llm_json_zyh(
     """调用兼容 OpenAI 接口的大模型并解析 JSON 结果，无 Key 或异常时安全返回离线标志。"""
     env_cfg = load_env_config_zyh()
     final_key = (api_key or env_cfg.get("AI_API_KEY", "")).strip()
-    final_url = (base_url or env_cfg.get("AI_BASE_URL", "")).strip() or "https://api.deepseek.com/v1"
-    final_model = (model or env_cfg.get("AI_MODEL", "")).strip() or "deepseek-chat"
+    final_url = (base_url or env_cfg.get("AI_BASE_URL", "")).strip() or "https://open.bigmodel.cn/api/paas/v4/"
+    final_model = (model or env_cfg.get("AI_MODEL", "")).strip() or "glm-4-flash"
 
     if not final_key:
         return {"ok": False, "mode": "offline", "error": "未配置 AI_API_KEY，已切换离线模式"}
@@ -100,6 +153,7 @@ def call_llm_json_zyh(
         parsed = extract_json_block_zyh(content)
         return {"ok": True, "mode": "ai", "data": parsed, "raw": content}
     except Exception as exc:
+        LOGGER.warning("AI 大模型调用失败，降级离线模式: %s", exc)
         return {"ok": False, "mode": "offline", "error": f"AI 调用失败，已降级离线兜底：{exc}"}
 
 
@@ -120,8 +174,8 @@ def fetch_readme_snippet_zyh(url: str, timeout: int = 4) -> str:
                 resp = requests.get(raw_url, headers=headers, timeout=timeout)
                 if resp.status_code == 200 and resp.text.strip():
                     return resp.text[:2500]
-    except Exception:
-        pass
+    except (requests.RequestException, ValueError, OSError) as exc:
+        LOGGER.debug("拉取远程 README 失败 (%s): %s", url, exc)
     return ""
 
 
@@ -168,7 +222,6 @@ def generate_readme_guide_zyh(
             guide_lines.append(f"  {idx}. {s}")
         return {"ok": True, "mode": "ai", "guide_md": "\n".join(guide_lines), "message": "AI 实时中文导读生成成功"}
 
-    # 高质量离线结构化兜底
     diff_cn = {"beginner": "入门打基础阶段", "intermediate": "进阶巩固阶段", "advanced": "高阶实战阶段"}.get(
         diff, "通用学习阶段"
     )
@@ -208,7 +261,6 @@ def normalize_roadmap_nodes_zyh(subject: str, raw_nodes: list[dict[str, Any]]) -
         raw_prereqs = item.get("prerequisites") or []
         if not isinstance(raw_prereqs, list):
             raw_prereqs = []
-        # 严格只允许引用排在前面的已存在节点，天然保证无环 DAG
         prereqs = [str(p).strip() for p in raw_prereqs if str(p).strip() in seen_names]
         if not prereqs and seen_names and idx > 0:
             prereqs = [seen_names[-1]]
@@ -270,7 +322,6 @@ def generate_learning_roadmap_zyh(
         if len(normalized) >= 3:
             return {"ok": True, "mode": "ai", "nodes": normalized, "message": f"AI 已生成《{subj}》{len(normalized)} 个路线节点"}
 
-    # 离线工科通用 6 阶段路线生成兜底
     offline_templates = [
         ("核心概念与环境搭建", f"理解{subj}的基本概念、应用场景并完成开发环境配置", [], 1.5, 1),
         ("基础语法与核心模型", f"掌握{subj}最核心的基础构件、规则与常见操作", ["核心概念与环境搭建"], 2.0, 2),
@@ -307,12 +358,12 @@ def generate_node_quiz_zyh(
     base_url: str = "",
     model: str = "",
 ) -> dict[str, Any]:
-    """为指定知识点生成 4 选 1 单选题，自动校验答案有效性并在无 Key 时切换离线题库。"""
+    """为指定知识点生成 4 选 1 单选题并洗牌选项位置，无 Key 时自动切换真实专业离线题库。"""
     count = max(1, min(5, int(num_questions)))
     sys_prompt = (
         "你是计算机专业课程命题教师。请围绕指定知识点出单选题。"
         "严格输出 JSON 数组，每题包含：question(题干), options(4个选项字符串数组，带A./B./C./D.前缀), "
-        "answer(必须与options中某一项完全一致), explanation(简明解析)。"
+        "answer(必须与options中某一项完全一致), explanation(简明解析)。注意不要把正确答案都放在 A。"
     )
     user_prompt = f"学科：{subject}\n知识点：{node_name}\n说明：{node_desc}\n请出 {count} 道有区分度的工科单选题。"
 
@@ -325,7 +376,7 @@ def generate_node_quiz_zyh(
             opts = q.get("options")
             ans = q.get("answer")
             if isinstance(opts, list) and len(opts) >= 2 and ans in opts and q.get("question"):
-                valid_qs.append(
+                shuffled = shuffle_quiz_options_zyh(
                     {
                         "id": idx,
                         "question": str(q["question"]),
@@ -334,77 +385,33 @@ def generate_node_quiz_zyh(
                         "explanation": str(q.get("explanation", "请结合知识点原理复盘本题。")),
                     }
                 )
+                valid_qs.append(shuffled)
         if valid_qs:
-            return {"ok": True, "mode": "ai", "questions": valid_qs[:count], "message": "AI 出题成功"}
+            return {"ok": True, "mode": "ai", "questions": valid_qs[:count], "message": "AI 出题成功（选项已随机洗牌）"}
 
-    # 离线精选计算思维 + 知识点定制兜底题库
-    fallback_pool = [
-        {
-            "question": f"在学习【{subject} - {node_name}】时，若某前置知识点仍未掌握就强行跳学，最可能导致什么后果？",
-            "options": [
-                "A. 概念断层且实战频繁报错，学习效率大幅下降",
-                "B. 编译器会自动补全所有缺失的前置知识",
-                "C. 记忆保留率会永久维持在 100%",
-                "D. 无需做任何调试即可一次性写出高并发系统",
-            ],
-            "answer": "A. 概念断层且实战频繁报错，学习效率大幅下降",
-            "explanation": "工科知识体系存在强前置依赖，本系统正是通过拓扑排序防止盲目跳学。",
-        },
-        {
-            "question": f"针对【{node_name}】进行课后巩固时，结合改进 SM-2 艾宾浩斯遗忘曲线最合理的策略是？",
-            "options": [
-                "A. 固定死背 1、2、4 天后彻底丢弃",
-                "B. 高分掌握则拉长复习间隔，低分薄弱则重置间隔并触发补弱",
-                "C. 只复习已经完全精通的内容",
-                "D. 每天重复做同一道最简单的题",
-            ],
-            "answer": "B. 高分掌握则拉长复习间隔，低分薄弱则重置间隔并触发补弱",
-            "explanation": "自适应间隔重复算法会根据熟练度因子动态缩放下次复习间隔。",
-        },
-        {
-            "question": f"在工程代码或实验验证【{node_name}】相关功能时，以下哪种习惯最符合软件工程规范？",
-            "options": [
-                "A. 所有逻辑全写进同一个函数里且不写异常处理",
-                "B. 按职责拆分模块与函数，补充清晰注释并对边界输入做异常捕获",
-                "C. 把敏感 API Key 直接硬编码上传到公开 Git 仓库",
-                "D. 从不编写自测用例直接交付",
-            ],
-            "answer": "B. 按职责拆分模块与函数，补充清晰注释并对边界输入做异常捕获",
-            "explanation": "模块化设计、完整注释与健壮异常处理是高质量工程项目的核心指标。",
-        },
-        {
-            "question": f"在复习【{node_name}】并排查外部开源仓库资料时，如何避免网络异常影响学习或演示？",
-            "options": [
-                "A. 断网时直接让程序崩溃退出",
-                "B. 对网络请求设置超时并在失败时自动降级读取本地 SQLite 缓存",
-                "C. 要求用户每次手动改源码",
-                "D. 删除所有外部资源模块",
-            ],
-            "answer": "B. 对网络请求设置超时并在失败时自动降级读取本地 SQLite 缓存",
-            "explanation": "本地缓存降级兜底可显著提升系统在弱网环境下的可用性与稳定性。",
-        },
+    offline_qs = get_mock_sample_questions_zyh(node_name, subject=subject)[:count]
+    shuffled_offline = [
+        shuffle_quiz_options_zyh(q, seed_key=f"{subject}:{node_name}:{q['id']}")
+        for q in offline_qs
     ]
-    selected_qs = []
-    for idx, item in enumerate(fallback_pool[:count], start=1):
-        row = dict(item)
-        row["id"] = idx
-        selected_qs.append(row)
     return {
         "ok": True,
         "mode": "offline",
-        "questions": selected_qs,
-        "message": res.get("error", "已使用离线题库生成测试题"),
+        "questions": shuffled_offline,
+        "message": res.get("error", "已切换本地工科专业题库"),
     }
 
 
 def test_ai_connection_zyh(api_key: str, base_url: str, model: str) -> dict[str, Any]:
-    """测试当前填写的大模型 API 配置是否可正常连通。"""
-    if not api_key.strip():
-        return {"ok": False, "message": "请先填写 AI_API_KEY 再测试连接。"}
+    """测试当前大模型 API 配置是否可正常连通；留空 api_key 时自动使用本地 .env 密钥测试。"""
+    env_cfg = load_env_config_zyh()
+    effective_key = api_key.strip() or env_cfg.get("AI_API_KEY", "").strip()
+    if not effective_key:
+        return {"ok": False, "message": "请先填写 AI_API_KEY（或在本地 .env 中配置）后再测试连接。"}
     res = call_llm_json_zyh(
         "你是连通性测试助手，请严格返回 JSON：{\"status\":\"ok\"}",
         "请回复 {\"status\":\"ok\"}",
-        api_key=api_key,
+        api_key=effective_key,
         base_url=base_url,
         model=model,
         timeout=12,

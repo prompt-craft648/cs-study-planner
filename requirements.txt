@@ -1,6 +1,5 @@
-requests
-streamlit
-plotly
-pandas
-python-docx
-openai
+streamlit>=1.67.0
+requests>=2.31.0
+pandas>=2.0.0
+python-docx>=1.1.0
+openai>=1.0.0

@@ -5,14 +5,14 @@
 
 ## 1. 项目简介
 
-面向计算机及工科大学生自主学习场景，打通 **“多源优质资源聚合 → 前置依赖学习规划 → AI 自测刷题 → 改进 SM-2 遗忘曲线复习 → 学情驱动动态重排与资源推荐 → Word/Markdown 报告导出”** 完整闭环，并内置断网 SQLite 缓存与无 API Key 离线兜底机制。
+面向计算机及工科大学生自主学习场景，打通 **“多源优质资源聚合 → 前置依赖学习规划与考试倒排 → 专业题库与 AI 自测刷题 → 改进 SM-2 遗忘曲线复习 → 学情驱动动态重排与资源推荐 → Word/Markdown 报告导出”** 完整闭环，并内置断网 SQLite 缓存、21 节点 63 道工科专业离线题库、密钥脱敏零回显与一键重置演示库机制。
 
 ## 2. 小组成员与分工
 
 | 成员 | 角色 | 学号 | 函数后缀红线 | 负责模块与目录 |
 | :--- | :--- | :--- | :---: | :--- |
-| 赵殷昊 | 组长 | `202412390430` | `_zyh` | `app.py`、`services/`、`ui/`、`scripts/`（AI 助学、界面交互、Plotly 看板、报告导出、全链路压测与部署） |
-| 李政 | 组员 | 待补 | `_lz` | `core/`、`data/`、`tests/test_core_lz.py`（SQLite 数据库、多源采集缓存推荐、改进 SM-2 遗忘曲线、前置拓扑与动态规划算法） |
+| 赵殷昊 | 组长 | `202412390430` | `_zyh` | `app.py`、`services/`、`ui/`、`scripts/`（AI 助学、LN4 暗黑荧光交互界面、Apache ECharts 遥测看板、Word/MD 报告导出、全链路压测与部署） |
+| 李政 | 组员 | `202412390415` | `_lz` | `core/`、`data/`、`tests/test_core_lz.py`（SQLite 数据库、多源采集缓存推荐、改进 SM-2 遗忘曲线、前置拓扑与动态排程算法） |
 
 ## 3. 项目目录结构
 
@@ -20,6 +20,7 @@
 cs-study-planner/
 ├── app.py                        # Streamlit 主界面入口（赵殷昊）
 ├── 启动系统.bat                  # Windows 一键安装与启动脚本（赵殷昊）
+├── .streamlit/config.toml        # LN4 碳黑 × 荧光青柠暗黑主题（纯本地字体，断网秒开）
 ├── core/                         # 后端核心引擎（李政，函数全带 _lz）
 │   ├── models.py                 # 4 个 dataclass 数据模型
 │   ├── database.py               # SQLite 四表初始化、种子数据与 CRUD
@@ -28,21 +29,22 @@ cs-study-planner/
 │   └── planner.py                # Kahn 拓扑排序与 3 种动态重排（加速/补弱/学时重排）
 ├── data/                         # 本地 SQLite 数据库（自动生成）与精选种子 JSON
 ├── services/                     # 数据桥接、AI 助学与报告导出（赵殷昊，函数全带 _zyh）
-│   ├── data_bridge.py            # 前后端统一桥接层
-│   ├── ai_helper.py              # README 中文导读、AI 建路线与出题（含离线兜底）
-│   ├── exporter.py               # Markdown 与黑白正式版 Word (.docx) 导出
-│   └── mock_provider.py          # 离线模拟兜底数据
-├── ui/                           # 5 大 Streamlit 交互页面与 Plotly 可视化（赵殷昊）
+│   ├── data_bridge.py            # 前后端绝对路径桥接层（含曲线今日对齐、资源归类/删除与重置库）
+│   ├── ai_helper.py              # README 中文导读、AI 建路线、洗牌出题与密钥脱敏
+│   ├── exporter.py               # Markdown 与黑白正式版 Word (.docx) 导出及统一中文映射
+│   └── mock_provider.py          # 21 节点 63 道真实工科专业题库与离线兜底数据
+├── ui/                           # 5 大 Streamlit 交互页面与 Apache ECharts 可视化（赵殷昊）
 ├── tests/test_core_lz.py         # M1~M3 后端核心自测套件（李政）
 ├── scripts/test_e2e_zyh.py       # 阶段五全链路压测与全项目 AST 红线巡检（赵殷昊）
 ├── docs/                         # 部署说明、AI 辅助编程交互记录、小组会议纪要
 ├── .env.example                  # 可选 API 配置模板（复制为 .env 使用，不入库）
-└── requirements.txt              # 项目依赖清单
+└── requirements.txt              # 项目依赖清单（锁定 streamlit>=1.67.0）
 ```
 
 ## 4. 快速启动与测试验证
 
 - **一键启动（Windows）**：直接双击根目录 **`启动系统.bat`**（自动建虚拟环境、装依赖、初始化库并打开浏览器）。
+- **答辩前一键复位数据**：进入左侧 **「报告导出与设置」** → 勾选确认后点击 **「一键重置演示数据库」**，即可将全部演示日期重新对齐至当日。
 - **详细部署与排错**：见 [docs/安装与部署运行说明.md](docs/安装与部署运行说明.md)。
 - **运行全部自动化测试**：
   ```powershell

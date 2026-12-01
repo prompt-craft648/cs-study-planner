@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 学情总览看板页面（赵殷昊维护）。
-包含核心 KPI 指标、Plotly 艾宾浩斯遗忘曲线图（带 70% 警戒线）、掌握度分布图及知识点图谱表。
+接入 M3 真实 SM-2 遗忘曲线与高危待复习预警、M2 学情驱动推荐及测验正确率趋势图。
 """
 
 from typing import Any
@@ -9,13 +9,16 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from services.data_bridge import load_recommended_resources_zyh
-from services.mock_provider import get_mock_retention_curve_zyh
+from services.data_bridge import (
+    load_due_reviews_zyh,
+    load_recommended_resources_zyh,
+    load_retention_curve_zyh,
+)
 from ui.styles import format_node_status_zyh
 
 
 def build_retention_figure_zyh(nodes: list[dict[str, Any]]) -> go.Figure:
-    """绘制已学知识点的艾宾浩斯记忆保留率衰减折线图（含 70% 警戒线）。"""
+    """调用 M3 真实 SM-2 衰减模型绘制已学知识点未来 14 天记忆保留率折线图。"""
     fig = go.Figure()
     active_nodes = [n for n in nodes if n.get("status") != "pending"]
     if not active_nodes:
@@ -33,10 +36,7 @@ def build_retention_figure_zyh(nodes: list[dict[str, Any]]) -> go.Figure:
             ef = float(node.get("ef", 2.5))
             interval = int(node.get("interval_days", 1))
             status = str(node.get("status", "learning"))
-            last_score = float(node.get("last_score", 0.0) or 0.0)
-            # 区分同参数但不同掌握度的演示节点，避免曲线完全重合
-            eff_ef = max(1.3, ef * 0.65) if status == "weak" or (0 < last_score < 0.6) else ef
-            curve = get_mock_retention_curve_zyh(ef=eff_ef, interval_days=interval, days_ahead=14)
+            curve = load_retention_curve_zyh(ef=ef, interval_days=interval, days_ahead=14)
             color, dash = status_styles.get(status, ("#2563eb", "solid"))
             fig.add_trace(
                 go.Scatter(
@@ -44,13 +44,12 @@ def build_retention_figure_zyh(nodes: list[dict[str, Any]]) -> go.Figure:
                     y=[pt["retention"] for pt in curve],
                     mode="lines+markers",
                     line=dict(color=color, width=2.5, dash=dash),
-                    name=f"{node.get('name', '知识点')}（{format_node_status_zyh(status)}）",
+                    name=f"{node.get('name', '知识点')}（{format_node_status_zyh(status)} · EF={ef:.2f}）",
                 )
             )
         except (TypeError, ValueError):
             continue
 
-    # 70% 记忆保留率警戒线
     fig.add_hline(
         y=70,
         line_dash="dash",
@@ -59,13 +58,13 @@ def build_retention_figure_zyh(nodes: list[dict[str, Any]]) -> go.Figure:
         annotation_position="top right",
     )
     fig.update_layout(
-        title="未来 14 天知识点记忆保留率预测曲线（SM-2 模型）",
+        title="未来 14 天知识点记忆保留率预测曲线（真实 SM-2 模型）",
         xaxis_title="距上次复习天数 (天)",
         yaxis_title="记忆保留率 (%)",
         yaxis_range=[0, 105],
         height=370,
         margin=dict(l=20, r=20, t=50, b=30),
-        legend=dict(orientation="h", yanchor="bottom", y=-0.35),
+        legend=dict(orientation="h", yanchor="bottom", y=-0.38),
     )
     return fig
 
@@ -95,6 +94,35 @@ def build_mastery_figure_zyh(nodes: list[dict[str, Any]]) -> go.Figure:
     return fig
 
 
+def build_quiz_trend_figure_zyh(quiz_history: list[dict[str, Any]]) -> go.Figure:
+    """绘制近期测验正确率趋势折线图（按提交时间正序）。"""
+    ordered = list(reversed(quiz_history[:12]))
+    xs = [f"{idx + 1}. {str(r.get('node_name', ''))[:8]}" for idx, r in enumerate(ordered)]
+    ys = [round(float(r.get("score_rate", 0)) * 100, 1) for r in ordered]
+    fig = go.Figure(
+        data=[
+            go.Scatter(
+                x=xs,
+                y=ys,
+                mode="lines+markers+text",
+                text=[f"{int(v)}%" for v in ys],
+                textposition="top center",
+                line=dict(color="#2563eb", width=2.5),
+            )
+        ]
+    )
+    fig.add_hline(y=60, line_dash="dot", line_color="#dc2626", annotation_text="60% 补弱阈值")
+    fig.update_layout(
+        title="近期自测正确率变化趋势",
+        xaxis_title="测验顺序与知识点",
+        yaxis_title="正确率 (%)",
+        yaxis_range=[0, 112],
+        height=300,
+        margin=dict(l=20, r=20, t=45, b=30),
+    )
+    return fig
+
+
 def render_dashboard_page_zyh(
     subject: str,
     nodes: list[dict[str, Any]],
@@ -105,10 +133,11 @@ def render_dashboard_page_zyh(
     """渲染学情总览看板主页面。"""
     st.subheader(f"学情总览看板 · {subject}")
     if db_connected:
-        st.caption("已连接李政 M1 真实 SQLite 数据库（`data/study_planner.db`），实时展示知识点图谱、日程与测验记录。")
+        st.caption("已全链路接通真实 SQLite 数据库（M1 存储 + M2 采集推荐 + M3 遗忘曲线与动态重排）。")
     else:
-        st.caption("当前使用与后端接口对齐的离线模拟数据展示，连接 SQLite 数据库后将自动切换真实数据。")
+        st.caption("当前使用离线模拟数据展示，连接 SQLite 数据库后将自动切换真实数据。")
 
+    due_nodes = load_due_reviews_zyh(subject) if db_connected else []
     total = len(nodes)
     mastered_cnt = sum(1 for n in nodes if n.get("status") == "mastered")
     weak_cnt = sum(1 for n in nodes if n.get("status") == "weak")
@@ -117,7 +146,7 @@ def render_dashboard_page_zyh(
     c1, c2, c3, c4 = st.columns(4)
     c1.metric("知识点总数", f"{total} 个")
     c2.metric("已掌握", f"{mastered_cnt} 个", f"{int(mastered_cnt / total * 100) if total else 0}%")
-    c3.metric("薄弱预警节点", f"{weak_cnt} 个", delta="需优先补弱" if weak_cnt else "状态良好", delta_color="inverse")
+    c3.metric("高危/到期复习", f"{len(due_nodes)} 个", delta=f"其中薄弱 {weak_cnt} 个", delta_color="inverse")
     c4.metric("待完成规划任务", f"{pending_tasks} 项", f"测验记录 {len(quiz_history)} 次")
 
     st.divider()
@@ -127,11 +156,19 @@ def render_dashboard_page_zyh(
     with col_right:
         st.plotly_chart(build_mastery_figure_zyh(nodes), use_container_width=True)
 
-    # 薄弱节点提醒
-    weak_nodes = [n for n in nodes if n.get("status") == "weak"]
-    if weak_nodes:
-        names = "、".join(n.get("name", "") for n in weak_nodes)
-        st.warning(f"高危遗忘/薄弱提醒：**{names}** 当前掌握度低于 60%，已自动加入优先补弱队列并调整推荐策略。")
+    # M3 真实高危遗忘 / 到期预警
+    if due_nodes:
+        due_desc = "；".join(
+            f"**{d.get('name', '')}**（当前保留率 `{d.get('current_retention', 0)}%`，状态 {format_node_status_zyh(d.get('status', ''))}）"
+            for d in due_nodes[:4]
+        )
+        st.warning(f"M3 高危遗忘/到期复习预警：{due_desc} —— 动态规划器将优先保障其复习学时。")
+    elif weak_cnt > 0:
+        weak_names = "、".join(n.get("name", "") for n in nodes if n.get("status") == "weak")
+        st.warning(f"薄弱节点提醒：**{weak_names}** 掌握度较低，建议前往「动态学习规划」触发补弱重排。")
+
+    if quiz_history:
+        st.plotly_chart(build_quiz_trend_figure_zyh(quiz_history), use_container_width=True)
 
     st.markdown("#### 学情驱动智能推荐（M2）")
     if nodes and db_connected:
@@ -182,7 +219,7 @@ def render_dashboard_page_zyh(
                     "熟练度(EF)": n.get("ef", 2.5),
                     "间隔(天)": n.get("interval_days", 1),
                     "上次正确率": f"{int(float(n.get('last_score', 0)) * 100)}%",
-                    "下次复习日": n.get("next_review_date", "-"),
+                    "下次复习日": n.get("next_review_date") or "-",
                 }
             )
         st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)

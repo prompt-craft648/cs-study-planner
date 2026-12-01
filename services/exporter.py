@@ -1,0 +1,253 @@
+# -*- coding: utf-8 -*-
+"""
+个人学习规划与错题复习报告导出服务（赵殷昊维护）。
+支持生成结构化 Markdown 文本与黑白正式风格 Word (.docx) 文档字节流。
+所有自定义函数严格以 _zyh 结尾。
+"""
+
+from datetime import date
+import io
+from typing import Any
+
+from docx import Document
+from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.oxml.ns import qn
+from docx.shared import Pt, RGBColor
+
+
+def format_status_cn_zyh(status: str) -> str:
+    """将知识点状态英文枚举映射为中文说明。"""
+    return {
+        "mastered": "已掌握",
+        "learning": "学习中",
+        "weak": "薄弱待补",
+        "pending": "未开始",
+    }.get(status, status or "未知")
+
+
+def format_task_type_cn_zyh(task_type: str) -> str:
+    """将日程任务类型英文枚举映射为中文说明。"""
+    return {
+        "learn": "新学任务",
+        "review": "遗忘复习",
+        "remedial": "卡壳补弱",
+    }.get(task_type, task_type or "任务")
+
+
+def build_markdown_report_zyh(
+    subject: str,
+    nodes: list[dict[str, Any]],
+    tasks: list[dict[str, Any]],
+    quiz_history: list[dict[str, Any]],
+    due_nodes: list[dict[str, Any]] | None = None,
+) -> str:
+    """生成可供预览与下载的 Markdown 版学科动态规划与错题复习报告。"""
+    due_list = due_nodes or []
+    mastered = sum(1 for n in nodes if n.get("status") == "mastered")
+    weak = sum(1 for n in nodes if n.get("status") == "weak")
+    lines = [
+        f"# {subject} · 个人动态学习规划与复习报告",
+        "",
+        f"- 导出日期：{date.today().isoformat()}",
+        f"- 知识点总计：{len(nodes)} 个（已掌握 {mastered} 个，薄弱待补 {weak} 个，高危/到期复习 {len(due_list)} 个）",
+        "",
+        "## 一、高危遗忘与优先复习提醒",
+    ]
+    if due_list:
+        for d in due_list:
+            lines.append(
+                f"- **{d.get('name', '')}**：当前记忆保留率 `{d.get('current_retention', 0)}%`，"
+                f"下次复习日 `{d.get('next_review_date', '-')}`，状态 `{format_status_cn_zyh(d.get('status', ''))}`"
+            )
+    else:
+        lines.append("- 当前暂无低于 70% 记忆警戒线或已逾期的复习节点。")
+
+    lines.extend(["", "## 二、知识点前置图谱与 SM-2 记忆参数"])
+    for n in nodes:
+        prereq = "、".join(n.get("prerequisites") or []) or "无"
+        lines.append(
+            f"- **{n.get('name', '')}**（前置：{prereq}）：状态 `{format_status_cn_zyh(n.get('status', ''))}`，"
+            f"EF=`{n.get('ef', 2.5)}`，间隔=`{n.get('interval_days', 1)}` 天，"
+            f"上次正确率 `{int(float(n.get('last_score', 0)) * 100)}%`，下次复习 `{n.get('next_review_date') or '-'}`"
+        )
+
+    lines.extend(["", "## 三、动态学习规划日程表"])
+    if tasks:
+        for t in tasks:
+            mark = "x" if t.get("completed") else " "
+            lines.append(
+                f"- [{mark}] `{t.get('plan_date', '')}` | **{t.get('node_name', '')}** "
+                f"[{format_task_type_cn_zyh(t.get('task_type', ''))} · {t.get('allocated_hours', 1.0)}h] —— {t.get('reason', '')}"
+            )
+    else:
+        lines.append("- 当前暂无待执行日程任务。")
+
+    lines.extend(["", f"## 四、历史测验记录与错题本（共 {len(quiz_history)} 次）"])
+    if quiz_history:
+        for q in quiz_history:
+            pct = int(float(q.get("score_rate", 0)) * 100)
+            lines.append(
+                f"- **{q.get('node_name', '')}**（{q.get('created_at', '')}）："
+                f"正确率 `{pct}%`（{q.get('correct_count', 0)}/{q.get('total_questions', 0)}）"
+            )
+            for w in q.get("wrong_details") or []:
+                user_ans = w.get("your_answer") or w.get("answer", "")
+                lines.append(f"  - 错题：{w.get('question', '')}")
+                lines.append(f"    - 你的作答：`{user_ans}` ｜ 正确答案：`{w.get('correct_answer', '')}`")
+                if w.get("explanation"):
+                    lines.append(f"    - 解析：{w.get('explanation', '')}")
+    else:
+        lines.append("- 暂无历史测验记录。")
+    return "\n".join(lines)
+
+
+def style_run_zyh(run: Any, font_name: str = "宋体", size_pt: float = 10.5, bold: bool = False) -> None:
+    """为 python-docx 文本片段统一设置中文字体、纯黑字色与字号。"""
+    run.bold = bold
+    run.font.name = "Times New Roman"
+    run.font.size = Pt(size_pt)
+    run.font.color.rgb = RGBColor(0, 0, 0)
+    rpr = run._element.get_or_add_rPr()
+    rfonts = rpr.get_or_add_rFonts()
+    rfonts.set(qn("w:eastAsia"), font_name)
+
+
+def add_heading_zyh(doc: Document, text: str) -> None:
+    """向 Word 文档添加简洁黑白黑体一级标题。"""
+    p = doc.add_paragraph()
+    p.paragraph_format.space_before = Pt(10)
+    p.paragraph_format.space_after = Pt(4)
+    style_run_zyh(p.add_run(text), font_name="黑体", size_pt=12, bold=True)
+
+
+def build_docx_report_bytes_zyh(
+    subject: str,
+    nodes: list[dict[str, Any]],
+    tasks: list[dict[str, Any]],
+    quiz_history: list[dict[str, Any]],
+    due_nodes: list[dict[str, Any]] | None = None,
+) -> bytes:
+    """使用 python-docx 生成简洁黑白正式版 Word 学习与错题复习报告，返回内存字节流。"""
+    due_list = due_nodes or []
+    doc = Document()
+    normal_style = doc.styles["Normal"]
+    normal_style.font.name = "Times New Roman"
+    normal_style.font.size = Pt(10.5)
+    normal_style._element.rPr.rFonts.set(qn("w:eastAsia"), "宋体")
+
+    # 主标题
+    title_p = doc.add_paragraph()
+    title_p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    style_run_zyh(title_p.add_run(f"《{subject}》动态学习规划与错题复习报告"), font_name="黑体", size_pt=16, bold=True)
+
+    sub_p = doc.add_paragraph()
+    sub_p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    mastered = sum(1 for n in nodes if n.get("status") == "mastered")
+    weak = sum(1 for n in nodes if n.get("status") == "weak")
+    style_run_zyh(
+        sub_p.add_run(
+            f"生成日期：{date.today().isoformat()}  |  知识点 {len(nodes)} 个（已掌握 {mastered} / 薄弱 {weak} / 待复习 {len(due_list)}）"
+        ),
+        font_name="宋体",
+        size_pt=9.5,
+    )
+
+    # 一、高危待复习预警
+    add_heading_zyh(doc, "一、高危遗忘与优先复习提醒")
+    if due_list:
+        for d in due_list:
+            p = doc.add_paragraph()
+            p.paragraph_format.space_after = Pt(3)
+            style_run_zyh(
+                p.add_run(
+                    f"• {d.get('name', '')}：当前记忆保留率 {d.get('current_retention', 0)}%，"
+                    f"状态「{format_status_cn_zyh(d.get('status', ''))}」，下次复习日 {d.get('next_review_date') or '-'}"
+                ),
+                size_pt=10,
+            )
+    else:
+        p = doc.add_paragraph()
+        style_run_zyh(p.add_run("当前暂无低于 70% 记忆警戒线或已逾期的知识点。"), size_pt=10)
+
+    # 二、知识点图谱与 SM-2 参数表
+    add_heading_zyh(doc, "二、知识点前置图谱与 SM-2 记忆参数")
+    if nodes:
+        tbl = doc.add_table(rows=1, cols=6)
+        tbl.style = "Table Grid"
+        headers = ["知识点", "前置依赖", "状态", "EF", "间隔(天)", "下次复习日"]
+        for cell, h in zip(tbl.rows[0].cells, headers):
+            style_run_zyh(cell.paragraphs[0].add_run(h), font_name="黑体", size_pt=9.5, bold=True)
+        for n in nodes:
+            row_cells = tbl.add_row().cells
+            vals = [
+                str(n.get("name", "")),
+                "、".join(n.get("prerequisites") or []) or "无",
+                format_status_cn_zyh(n.get("status", "")),
+                str(n.get("ef", 2.5)),
+                str(n.get("interval_days", 1)),
+                str(n.get("next_review_date") or "-"),
+            ]
+            for cell, v in zip(row_cells, vals):
+                style_run_zyh(cell.paragraphs[0].add_run(v), size_pt=9.5)
+
+    # 三、动态学习规划日程表
+    add_heading_zyh(doc, "三、动态学习规划日程表")
+    if tasks:
+        tbl_t = doc.add_table(rows=1, cols=5)
+        tbl_t.style = "Table Grid"
+        t_headers = ["日期", "知识点", "类型", "学时", "状态与排程依据"]
+        for cell, h in zip(tbl_t.rows[0].cells, t_headers):
+            style_run_zyh(cell.paragraphs[0].add_run(h), font_name="黑体", size_pt=9.5, bold=True)
+        for t in tasks:
+            row_cells = tbl_t.add_row().cells
+            done_txt = "已完成" if t.get("completed") else "待完成"
+            vals = [
+                str(t.get("plan_date", "")),
+                str(t.get("node_name", "")),
+                format_task_type_cn_zyh(t.get("task_type", "")),
+                f"{t.get('allocated_hours', 1.0)}h",
+                f"[{done_txt}] {t.get('reason', '')}",
+            ]
+            for cell, v in zip(row_cells, vals):
+                style_run_zyh(cell.paragraphs[0].add_run(v), size_pt=9.5)
+    else:
+        p = doc.add_paragraph()
+        style_run_zyh(p.add_run("当前暂无规划任务。"), size_pt=10)
+
+    # 四、历史测验与错题本
+    add_heading_zyh(doc, f"四、历史测验记录与错题本（共 {len(quiz_history)} 次）")
+    if quiz_history:
+        for q in quiz_history:
+            pct = int(float(q.get("score_rate", 0)) * 100)
+            p = doc.add_paragraph()
+            p.paragraph_format.space_before = Pt(4)
+            p.paragraph_format.space_after = Pt(2)
+            style_run_zyh(
+                p.add_run(
+                    f"• {q.get('node_name', '')}（{q.get('created_at', '')}）—— "
+                    f"正确率 {pct}%（{q.get('correct_count', 0)}/{q.get('total_questions', 0)}）"
+                ),
+                font_name="宋体",
+                size_pt=10,
+                bold=True,
+            )
+            for w in q.get("wrong_details") or []:
+                user_ans = w.get("your_answer") or w.get("answer", "")
+                pw = doc.add_paragraph()
+                pw.paragraph_format.left_indent = Pt(16)
+                pw.paragraph_format.space_after = Pt(2)
+                style_run_zyh(
+                    pw.add_run(
+                        f"错题：{w.get('question', '')}\n"
+                        f"你的作答：{user_ans} ｜ 正确答案：{w.get('correct_answer', '')}\n"
+                        f"解析：{w.get('explanation', '')}"
+                    ),
+                    size_pt=9.5,
+                )
+    else:
+        p = doc.add_paragraph()
+        style_run_zyh(p.add_run("暂无历史测验记录。"), size_pt=10)
+
+    buf = io.BytesIO()
+    doc.save(buf)
+    return buf.getvalue()

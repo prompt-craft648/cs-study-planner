@@ -1,15 +1,20 @@
 # -*- coding: utf-8 -*-
 """
 AI 刷题与错题本页面（赵殷昊维护）。
-集成 AI 动态出题（含离线题库兜底）、即时判卷、quiz_records 持久化与错题本回顾。
+全链路打通 M3：提交答卷 -> 事务写入 quiz_records 并更新 SM-2 参数 -> 自动触发动态重排并展示调整原因。
 """
 
 from typing import Any
 import streamlit as st
 
 from services.ai_helper import generate_node_quiz_zyh
-from services.data_bridge import persist_quiz_attempt_zyh
+from services.data_bridge import (
+    apply_quiz_and_update_zyh,
+    load_quiz_history_zyh,
+    trigger_dynamic_replan_zyh,
+)
 from services.mock_provider import get_mock_sample_questions_zyh
+from ui.styles import format_node_status_zyh
 
 
 def render_quiz_page_zyh(
@@ -18,7 +23,7 @@ def render_quiz_page_zyh(
     quiz_history: list[dict[str, Any]],
     db_connected: bool = False,
 ) -> None:
-    """渲染知识点在线自测、AI 动态命题与错题本页面。"""
+    """渲染知识点在线自测、AI 命题、SM-2 真实反馈联动与错题本页面。"""
     st.subheader(f"AI 刷题与错题本 · {subject}")
     tab_quiz, tab_wrong = st.tabs(["在线自测与动态反馈", "历史测验与错题本"])
 
@@ -68,7 +73,7 @@ def render_quiz_page_zyh(
                     key=f"q_opt_{subject}_{selected_name}_{q['id']}",
                     label_visibility="collapsed",
                 )
-            submitted = st.form_submit_button("提交答卷并计算 SM-2 反馈", type="primary")
+            submitted = st.form_submit_button("提交答卷并触发 SM-2 与动态规划联动", type="primary")
 
         if submitted:
             correct = sum(1 for q in questions if user_answers.get(q["id"]) == q["answer"])
@@ -90,18 +95,51 @@ def render_quiz_page_zyh(
 
             st.markdown(f"### 本次得分：**{correct}/{total}**（正确率 **{int(rate * 100)}%**）")
             if db_connected and selected_node and isinstance(selected_node.get("id"), int):
-                rec_id = persist_quiz_attempt_zyh(
+                feedback = apply_quiz_and_update_zyh(
                     selected_node["id"], rate, total, correct, wrong_details
                 )
-                if rec_id > 0:
-                    st.caption(f"测验记录已真实写入 SQLite 数据库（记录 ID={rec_id}），切至「历史测验与错题本」即可查看。")
+                before = feedback.get("before") or {}
+                after = feedback.get("after") or {}
+                hint = feedback.get("trigger_hint", "")
 
-            if rate < 0.6:
-                st.error("【SM-2 联动预览】正确率低于 60%，复习间隔将重置为 1 天，节点标为薄弱并触发次日补弱重排！")
-            elif rate >= 0.85:
-                st.success("【SM-2 联动预览】表现优秀！熟练度因子上升，复习间隔自动拉长并加速后续学习进度。")
+                if after:
+                    if after.get("status") == "weak":
+                        st.error(f"【M3 SM-2 真实反馈】{hint}")
+                    elif after.get("status") == "mastered":
+                        st.success(f"【M3 SM-2 真实反馈】{hint}")
+                    else:
+                        st.info(f"【M3 SM-2 真实反馈】{hint}")
+
+                    m1, m2, m3, m4 = st.columns(4)
+                    m1.metric(
+                        "掌握状态",
+                        format_node_status_zyh(after.get("status", "")),
+                        f"原：{format_node_status_zyh(before.get('status', ''))}",
+                    )
+                    m2.metric(
+                        "熟练度 (EF)",
+                        f"{after.get('ef', 2.5):.2f}",
+                        f"{round(float(after.get('ef', 2.5)) - float(before.get('ef', 2.5)), 2):+.2f}",
+                    )
+                    m3.metric(
+                        "复习间隔",
+                        f"{after.get('interval_days', 1)} 天",
+                        f"原：{before.get('interval_days', 1)} 天",
+                    )
+                    m4.metric("下次复习日", str(after.get("next_review_date", "-")))
+
+                    # 真实触发 M3 动态重排引擎
+                    daily_hrs = float(st.session_state.get("daily_hours", 2.0))
+                    trig = "quiz_low" if rate < 0.6 else ("quiz_high" if rate >= 0.85 else "quiz_review")
+                    replan_res = trigger_dynamic_replan_zyh(subject, daily_hrs, trigger_reason=trig)
+                    if replan_res.get("ok"):
+                        adjs = replan_res.get("adjustments") or []
+                        st.session_state.setdefault("last_replan_adjustments", {})[subject] = adjs
+                        st.info("已根据本次测验自动触发动态重排：" + " ｜ ".join(adjs))
+                else:
+                    st.warning(hint or "未能更新 SM-2 参数，请检查数据库。")
             else:
-                st.info("【SM-2 联动预览】基本掌握，将按当前 SM-2 曲线安排下一次巩固复习。")
+                st.info("当前为离线模拟模式，连接 SQLite 数据库后提交将自动更新 SM-2 并重排日程。")
 
             for q in questions:
                 is_ok = user_answers.get(q["id"]) == q["answer"]
@@ -110,10 +148,11 @@ def render_quiz_page_zyh(
                     st.write(q["explanation"])
 
     with tab_wrong:
-        if not quiz_history:
+        latest_history = load_quiz_history_zyh(subject=subject) if db_connected else quiz_history
+        if not latest_history:
             st.info("当前学科暂无历史测验记录。")
             return
-        for rec in quiz_history:
+        for rec in latest_history:
             score_pct = int(float(rec.get("score_rate", 0)) * 100)
             header = f"{rec.get('node_name', '')} ｜ 正确率 {score_pct}%（{rec.get('correct_count', 0)}/{rec.get('total_questions', 0)}）｜ {rec.get('created_at', '')}"
             with st.expander(header):

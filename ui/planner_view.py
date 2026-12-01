@@ -1,25 +1,30 @@
 # -*- coding: utf-8 -*-
 """
 动态学习规划页面（赵殷昊维护）。
-支持 AI 创建任意计算机学科前置依赖路线并写入 SQLite、每日学时调整与动态重排演示。
+全链路接通李政 M3 planner.py：真实前置拓扑排程、每日学时动态重排与任务完成打卡持久化，
+并支持 AI 创建任意计算机学科前置路线并自动生成初始日程。
 """
 
-from datetime import date, timedelta
 from typing import Any
 import streamlit as st
 
 from services.ai_helper import generate_learning_roadmap_zyh
-from services.data_bridge import save_generated_roadmap_zyh
-from services.mock_provider import get_mock_plan_zyh
+from services.data_bridge import (
+    generate_initial_plan_zyh,
+    load_tasks_zyh,
+    save_generated_roadmap_zyh,
+    toggle_task_done_zyh,
+    trigger_dynamic_replan_zyh,
+)
 from ui.styles import format_task_type_zyh
 
 
 def render_planner_page_zyh(
     subject: str, nodes: list[dict[str, Any]], tasks: list[dict[str, Any]]
 ) -> None:
-    """渲染 AI 新学科路线创建与动态学习规划页面。"""
+    """渲染 AI 新学科路线创建、真实 M3 动态重排引擎与任务打卡页面。"""
     st.subheader(f"动态学习规划器 · {subject}")
-    st.caption("结合知识点前置依赖与遗忘曲线动态排程，支持学霸加速、卡壳补弱与逾期平滑重排。")
+    st.caption("已接通李政 M3 真实动态规划引擎：自动融合前置拓扑排序、高危遗忘复习、卡壳补弱与学霸加速。")
 
     with st.expander("AI 创建新计算机学科学习路线（支持任意技术方向）"):
         with st.form("create_roadmap_form"):
@@ -55,11 +60,17 @@ def render_planner_page_zyh(
                 st.write(
                     f"{i}. **{nd.get('name')}**（难度 {nd.get('difficulty')}/5 · {nd.get('estimated_hours')}h · 前置：{pre}）"
                 )
-            if st.button(f"确认将《{p_subj}》写入 SQLite 数据库", type="primary"):
+            if st.button(f"确认将《{p_subj}》写入数据库并生成初始规划", type="primary"):
                 saved_ids = save_generated_roadmap_zyh(p_subj, p_nodes)
                 if saved_ids:
-                    st.success(f"已成功写入 {len(saved_ids)} 个知识点到数据库！请在左侧边栏切换选择《{p_subj}》（如未立即出现可点下方刷新）。")
-                    if st.button("刷新学科列表"):
+                    init_plan = generate_initial_plan_zyh(
+                        p_subj, daily_hours=float(st.session_state.get("daily_hours", 2.0))
+                    )
+                    st.success(
+                        f"已写入 {len(saved_ids)} 个知识点并自动生成 {len(init_plan.get('tasks', []))} 条拓扑日程！"
+                        f"请点下方刷新后在左侧边栏切换《{p_subj}》。"
+                    )
+                    if st.button("立即刷新学科列表"):
                         st.rerun()
                 else:
                     st.error("写入数据库失败，请检查数据库状态。")
@@ -77,58 +88,55 @@ def render_planner_page_zyh(
         st.session_state["daily_hours"] = daily_hours
 
     with ctrl_r:
-        st.markdown("**模拟动态重排触发器（阶段四对接真实 `replan_dynamic_lz`）**")
-        b1, b2, b3 = st.columns(3)
-        if b1.button("按当前学时重排", use_container_width=True):
-            st.session_state["mock_tasks"][subject] = get_mock_plan_zyh(subject, daily_hours)
-            st.success(f"已按每天 {daily_hours} 小时平滑重新分配后续日程！")
-        if b2.button("模拟卡壳补弱", use_container_width=True):
-            today_str = (date.today() + timedelta(days=1)).isoformat()
-            weak_candidates = [n for n in nodes if n.get("status") != "mastered"]
-            target_name = weak_candidates[0]["name"] if weak_candidates else "核心前置基础"
-            remedial_task = {
-                "id": 900 + len(tasks),
-                "subject": subject,
-                "node_id": weak_candidates[0]["id"] if weak_candidates else 0,
-                "node_name": target_name,
-                "plan_date": today_str,
-                "task_type": "remedial",
-                "allocated_hours": min(1.5, daily_hours),
-                "priority": 1,
-                "completed": 0,
-                "reason": "模拟自测低于 60%：自动暂停高阶依赖章节，次日插入前置补弱任务",
-            }
-            st.session_state["mock_tasks"][subject] = [remedial_task] + tasks
-            st.warning(f"已触发卡壳补弱：次日（{today_str}）已置顶插入【{target_name}】补弱任务。")
-        if b3.button("模拟学霸加速", use_container_width=True):
-            remaining = [t for t in tasks if t.get("task_type") != "remedial"]
-            st.session_state["mock_tasks"][subject] = remaining
-            st.info("模拟高分精通：已释放前置补弱学时，提前解锁后续高阶学习任务。")
+        st.markdown("**真实动态规划重排引擎（M3 已接通）**")
+        b1, b2 = st.columns(2)
+        if b1.button("按最新学情与学时一键重排", type="primary", use_container_width=True):
+            res = trigger_dynamic_replan_zyh(subject, daily_hours, trigger_reason="hours_changed")
+            if res.get("ok"):
+                st.session_state.setdefault("last_replan_adjustments", {})[subject] = res.get("adjustments", [])
+                st.success(f"动态重排成功！已重新生成 {len(res.get('tasks', []))} 条日程并写入 SQLite。")
+            else:
+                st.error("；".join(res.get("adjustments") or ["重排失败"]))
+        if b2.button("重新生成初始拓扑日程", use_container_width=True):
+            res = generate_initial_plan_zyh(subject, daily_hours)
+            if res.get("ok"):
+                st.session_state.setdefault("last_replan_adjustments", {})[subject] = [res.get("summary", "已重建初始排程")]
+                st.info(f"已重新生成 {len(res.get('tasks', []))} 条初始拓扑排程。")
+            else:
+                st.error(res.get("summary", "生成失败"))
+
+    last_adjs = st.session_state.get("last_replan_adjustments", {}).get(subject)
+    if last_adjs:
+        st.info("最近一次动态重排摘要：" + " ｜ ".join(last_adjs))
 
     st.divider()
-    current_tasks = st.session_state["mock_tasks"].get(subject, tasks)
+    current_tasks = load_tasks_zyh(subject, daily_hours=daily_hours)
     if not current_tasks:
-        st.success("当前学科规划任务已全部清空或掌握！")
+        st.success("当前学科暂无待执行规划任务，可点击上方按钮生成或前往刷题检验掌握度！")
         return
 
     for idx, task in enumerate(current_tasks):
         t_label = format_task_type_zyh(task.get("task_type", "learn"))
+        old_done = bool(task.get("completed", 0))
+        task_id = task.get("id")
         with st.container(border=True):
-            c_chk, c_main, c_meta = st.columns([0.5, 4.5, 1.5])
+            c_chk, c_main, c_meta = st.columns([0.5, 4.5, 1.6])
             with c_chk:
-                done = st.checkbox(
+                new_done = st.checkbox(
                     "完成",
-                    value=bool(task.get("completed", 0)),
-                    key=f"task_done_{subject}_{task.get('id', idx)}_{idx}",
+                    value=old_done,
+                    key=f"task_done_{subject}_{task_id}_{idx}",
                     label_visibility="collapsed",
                 )
-                task["completed"] = 1 if done else 0
+                if new_done != old_done and isinstance(task_id, int):
+                    if toggle_task_done_zyh(task_id, new_done):
+                        st.rerun()
             with c_main:
                 title_txt = f"**{task.get('node_name', '')}**  `{t_label}`"
-                if done:
+                if new_done:
                     title_txt = f"~~{task.get('node_name', '')}~~  `已完成`"
                 st.markdown(title_txt)
-                st.caption(f"调整依据：{task.get('reason', '常规拓扑排程')}")
+                st.caption(f"排程与调整依据：{task.get('reason', '常规拓扑排程')}")
             with c_meta:
                 st.markdown(f"日期：**{task.get('plan_date', '')}**")
-                st.caption(f"预计 {task.get('allocated_hours', 1.0)} 小时 · 优先级 P{task.get('priority', 2)}")
+                st.caption(f"分配 {task.get('allocated_hours', 1.0)} 小时 · 优先级 P{task.get('priority', 2)}")

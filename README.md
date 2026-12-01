@@ -1,51 +1,51 @@
-# 工科多源学习资源与动态规划助手（CS Study Planner）
+# 工科多源学习资源与动态规划助手（CS-Planner）
 
 > 广州商学院 · 现代信息产业学院 2026—2027 学年第 1 学期《Python程序设计》课程设计项目  
 > 班级：软工（创新班）2404 ｜ 指导教师：董佳琦
 
-## 1. 小组成员与分工
+## 1. 项目简介
+
+面向计算机及工科大学生自主学习场景，打通 **“多源优质资源聚合 → 前置依赖学习规划 → AI 自测刷题 → 改进 SM-2 遗忘曲线复习 → 学情驱动动态重排与资源推荐 → Word/Markdown 报告导出”** 完整闭环，并内置断网 SQLite 缓存与无 API Key 离线兜底机制。
+
+## 2. 小组成员与分工
 
 | 成员 | 角色 | 学号 | 函数后缀红线 | 负责模块与目录 |
 | :--- | :--- | :--- | :---: | :--- |
-| 赵殷昊 | 组长 | `202412390430` | `_zyh` | `app.py`、`services/`、`ui/`（AI 助学、界面交互、Plotly 看板、导出与测试部署） |
-| 李政 | 组员 | 待补 | `_lz` | `core/`、`data/`、`tests/test_core_lz.py`（SQLite 数据库、多源采集与缓存、SM-2 遗忘曲线、动态规划算法） |
+| 赵殷昊 | 组长 | `202412390430` | `_zyh` | `app.py`、`services/`、`ui/`、`scripts/`（AI 助学、界面交互、Plotly 看板、报告导出、全链路压测与部署） |
+| 李政 | 组员 | 待补 | `_lz` | `core/`、`data/`、`tests/test_core_lz.py`（SQLite 数据库、多源采集缓存推荐、改进 SM-2 遗忘曲线、前置拓扑与动态规划算法） |
 
-## 2. 项目目录结构
+## 3. 项目目录结构
 
 ```text
 cs-study-planner/
-├── app.py                   # Streamlit 主界面入口（赵殷昊）
-├── core/                    # 后端数据库、采集推荐、SM-2 与动态规划核心模块（李政）
-├── data/                    # SQLite 本地库（运行时生成）与离线种子资源（李政）
-├── services/                # AI 导读/出题与复习报告导出服务（赵殷昊）
-├── ui/                      # Streamlit 多页面视图与 Plotly 可视化看板（赵殷昊）
-├── tests/                   # 单元测试与接口自测脚本
-├── docs/                    # AI 辅助编程交互记录、会议纪要等协作文档
-├── .env.example             # 环境变量模板（复制为 .env 使用）
-├── .gitignore               # Git 忽略规则
-└── requirements.txt         # 项目 Python 依赖清单
+├── app.py                        # Streamlit 主界面入口（赵殷昊）
+├── 启动系统.bat                  # Windows 一键安装与启动脚本（赵殷昊）
+├── core/                         # 后端核心引擎（李政，函数全带 _lz）
+│   ├── models.py                 # 4 个 dataclass 数据模型
+│   ├── database.py               # SQLite 四表初始化、种子数据与 CRUD
+│   ├── fetcher.py                # GitHub API 检索、质量评分、缓存降级与学情推荐
+│   ├── forgetting.py             # 改进 SM-2 测验反馈、14天遗忘曲线与到期筛选
+│   └── planner.py                # Kahn 拓扑排序与 3 种动态重排（加速/补弱/学时重排）
+├── data/                         # 本地 SQLite 数据库（自动生成）与精选种子 JSON
+├── services/                     # 数据桥接、AI 助学与报告导出（赵殷昊，函数全带 _zyh）
+│   ├── data_bridge.py            # 前后端统一桥接层
+│   ├── ai_helper.py              # README 中文导读、AI 建路线与出题（含离线兜底）
+│   ├── exporter.py               # Markdown 与黑白正式版 Word (.docx) 导出
+│   └── mock_provider.py          # 离线模拟兜底数据
+├── ui/                           # 5 大 Streamlit 交互页面与 Plotly 可视化（赵殷昊）
+├── tests/test_core_lz.py         # M1~M3 后端核心自测套件（李政）
+├── scripts/test_e2e_zyh.py       # 阶段五全链路压测与全项目 AST 红线巡检（赵殷昊）
+├── docs/                         # 部署说明、AI 辅助编程交互记录、小组会议纪要
+├── .env.example                  # 可选 API 配置模板（复制为 .env 使用，不入库）
+└── requirements.txt              # 项目依赖清单
 ```
 
-## 3. 编码与协作红线
+## 4. 快速启动与测试验证
 
-1. **函数命名红线（扣分重灾区）**：所有自定义函数与类内自定义方法必须以本人姓名首字母缩写结尾（赵殷昊为 `_zyh`，李政为 `_lz`），仅保留 `__init__` 等 Python 内置魔术方法不加后缀。
-2. **目录物理隔离**：`core/` 与 `data/` 由李政维护，`app.py`、`services/`、`ui/` 由赵殷昊维护；`core/` 内严禁引入 `streamlit` 或使用 `input()`。
-3. **Git 分支协作规范**：
-   - `main`：稳定主干分支，仅合入通过阶段验收的代码；
-   - `dev-zyh`：赵殷昊日常开发分支；
-   - `dev-lz`：李政日常开发分支（首次拉取后自行创建并推送）。
-   - 每次完成小功能及时 `commit` 并 `push`，阶段复核通过后再合并到 `main`。
-
-## 4. 环境安装与运行（后续完善）
-
-```powershell
-# 1. 创建并激活虚拟环境
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-
-# 2. 安装依赖
-pip install -r requirements.txt
-
-# 3. 启动界面（阶段二起生效）
-streamlit run app.py
-```
+- **一键启动（Windows）**：直接双击根目录 **`启动系统.bat`**（自动建虚拟环境、装依赖、初始化库并打开浏览器）。
+- **详细部署与排错**：见 [docs/安装与部署运行说明.md](docs/安装与部署运行说明.md)。
+- **运行全部自动化测试**：
+  ```powershell
+  .\.venv\Scripts\python.exe -X utf8 tests/test_core_lz.py
+  .\.venv\Scripts\python.exe -X utf8 scripts/test_e2e_zyh.py
+  ```

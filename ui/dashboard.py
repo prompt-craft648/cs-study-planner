@@ -21,6 +21,8 @@ from ui.styles import (
     format_node_status_zyh,
     format_source_badge_md_zyh,
     render_page_header_zyh,
+    sanitize_badge_text_zyh,
+    sanitize_resource_desc_zyh,
 )
 
 
@@ -381,12 +383,15 @@ def render_dashboard_page_zyh(
                     with rec_cols[idx % 2]:
                         with st.container(border=True):
                             st.markdown(f"**{item.get('title', '')}**")
-                            tags_md = " ".join(f":gray-badge[{t}]" for t in (item.get("tags") or [])[:3])
+                            tags_md = " ".join(
+                                f":gray-badge[{sanitize_badge_text_zyh(t)}]"
+                                for t in (item.get("tags") or [])[:3]
+                            )
                             st.markdown(
                                 f"{format_source_badge_md_zyh(item.get('source', ''))} "
                                 f":yellow-badge[质量分 {item.get('quality_score', 0)}] {tags_md}"
                             )
-                            st.caption(item.get("description", ""))
+                            st.caption(sanitize_resource_desc_zyh(str(item.get("description", "")), max_len=120))
                             url = str(item.get("url", ""))
                             if url.startswith(("http://", "https://")):
                                 st.link_button(

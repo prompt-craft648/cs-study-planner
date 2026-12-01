@@ -7,6 +7,7 @@ LN4 先锋暗黑 × 荧光青柠视觉组件与状态标签模块（赵殷昊维
 """
 
 from html import escape
+import re
 import streamlit as st
 
 from services.exporter import (
@@ -276,6 +277,31 @@ def format_task_badge_md_zyh(task_type: str) -> str:
         "learn": ":blue-badge[:material/auto_stories: 新学任务]",
     }
     return mapping.get(task_type, f":gray-badge[{task_type or '任务'}]")
+
+
+def sanitize_resource_desc_zyh(description: str, max_len: int = 160) -> str:
+    """清洗并截断 GitHub 仓库简介，拦截全角空格填充、私用区字符与生僻字 SEO 刷榜乱码。"""
+    if not isinstance(description, str) or not description.strip():
+        return "暂无简介"
+    # 截断 GitHub 刷榜仓库常见的“大量全角空格 / == 后接生僻字堆砌”尾部
+    text = re.split(r"\u3000{3,}|={2,}\s*[^\x00-\x7f]{10,}", description, maxsplit=1)[0]
+    # 剔除私用区字符(PUA)与不可见控制字符
+    text = re.sub(r"[\x00-\x1f\x7f-\x9f\ue000-\uf8ff]+", " ", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    if not text:
+        return "（原仓库简介包含异常刷榜字符，已自动过滤）"
+    if len(text) > max_len:
+        text = text[:max_len].rstrip(" ,，、;；") + "…"
+    # 转义 $ 避免仓库简介中的 Shell 变量或价格被误解析为 LaTeX 公式
+    return text.replace("$", r"\$")
+
+
+def sanitize_badge_text_zyh(text: str, max_len: int = 24) -> str:
+    """清洗徽章内文本，避免括号或换行破坏 Streamlit Markdown 徽章渲染。"""
+    cleaned = re.sub(r"[\[\]\r\n:]+", " ", str(text or "")).strip()
+    if len(cleaned) > max_len:
+        cleaned = cleaned[:max_len] + "…"
+    return cleaned or "标签"
 
 
 def format_source_badge_md_zyh(source: str) -> str:

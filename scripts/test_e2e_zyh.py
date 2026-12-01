@@ -70,6 +70,7 @@ from ui.dashboard import (
 )
 from ui.export_view import check_backend_ready_zyh
 from ui.planner_view import calc_exam_budget_hint_zyh
+from ui.styles import sanitize_badge_text_zyh, sanitize_resource_desc_zyh
 
 
 def test_offline_and_timeout_stress_zyh(tmp_db: str) -> None:
@@ -154,6 +155,13 @@ def test_invalid_inputs_stress_zyh(tmp_db: str) -> None:
     assert assign_resource_subject_zyh(-1, "Python核心", db_path=tmp_db) is False
     assert delete_resource_zyh(-1, db_path=tmp_db) is False
     assert delete_subject_zyh("不存在的学科", db_path=tmp_db) is False
+
+    # GitHub 刷榜生僻字乱码与超长简介清洗校验
+    spam_desc = "个人收藏书籍列表" + ("\u3000" * 50) + " ==礠緢舝揽躋瑥玮獺捈遍縤湑玤怃顷橲誕鞀" * 100
+    cleaned_spam = sanitize_resource_desc_zyh(spam_desc)
+    assert cleaned_spam == "个人收藏书籍列表" and len(cleaned_spam) <= 165
+    assert len(sanitize_resource_desc_zyh("测试简介" * 200)) <= 165
+    assert "[" not in sanitize_badge_text_zyh("bad[tag]:name")
 
 
 def test_cold_start_full_loop_zyh(tmp_db: str) -> None:

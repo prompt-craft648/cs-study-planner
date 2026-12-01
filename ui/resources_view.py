@@ -25,6 +25,8 @@ from ui.styles import (
     format_source_badge_md_zyh,
     format_source_cn_zyh,
     render_page_header_zyh,
+    sanitize_badge_text_zyh,
+    sanitize_resource_desc_zyh,
 )
 
 
@@ -221,8 +223,11 @@ def render_resources_page_zyh(
                 st.markdown(f"#### {item.get('title', '未命名资源')}")
                 stars_val = int(item.get("stars", 0) or 0)
                 stars_badge = f" :orange-badge[:material/star: {stars_val:,}]" if stars_val > 0 else ""
-                subj_badge = f" :gray-badge[归属: {item_subj}]" if item_subj else ""
-                tags_md = " ".join(f":gray-badge[{t}]" for t in (item.get("tags") or [])[:4])
+                subj_badge = f" :gray-badge[归属: {sanitize_badge_text_zyh(item_subj)}]" if item_subj else ""
+                tags_md = " ".join(
+                    f":gray-badge[{sanitize_badge_text_zyh(t)}]"
+                    for t in (item.get("tags") or [])[:4]
+                )
                 diff_cn = format_difficulty_cn_zyh(str(item.get("difficulty", "beginner")))
                 st.markdown(
                     f"{format_source_badge_md_zyh(item.get('source', ''))}"
@@ -231,7 +236,8 @@ def render_resources_page_zyh(
                     f":violet-badge[质量分 {item.get('quality_score', 0)}]"
                     f"{subj_badge} {tags_md}"
                 )
-                st.write(item.get("description", ""))
+                clean_desc = sanitize_resource_desc_zyh(str(item.get("description", "")))
+                st.caption(clean_desc)
             with top_r:
                 status_opts = ["todo", "learning", "done"]
                 cur_status = item.get("status", "todo")

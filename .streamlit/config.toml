@@ -1,0 +1,101 @@
+# CS-Planner 现代双模高级感主题（借鉴 Linear / Vercel / Shadcn UI 视觉体系）
+# 原生支持浅色 / 深色一键切换（右上角 Settings -> Appearance），无需 CSS 黑客注入
+
+[theme]
+showWidgetBorder = true
+showSidebarBorder = true
+baseRadius = "8px"
+buttonRadius = "8px"
+font = "'Inter':https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+headingFont = "'Inter':https://fonts.googleapis.com/css2?family=Inter:wght@600;700&display=swap"
+codeFont = "'JetBrains Mono':https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap"
+baseFontSize = 14
+baseFontWeight = 400
+codeFontSize = "13px"
+headingFontSizes = ["28px", "22px", "18px", "15px", "14px", "13px"]
+headingFontWeights = [700, 600, 600, 600, 600, 500]
+metricValueFontSize = "28px"
+metricValueFontWeight = 700
+linkUnderline = false
+paddingTop = "1.25rem"
+paddingBottom = "3rem"
+
+[theme.light]
+primaryColor = "#4F46E5"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F8FAFC"
+codeBackgroundColor = "#F1F5F9"
+textColor = "#0F172A"
+linkColor = "#4F46E5"
+borderColor = "#E2E8F0"
+codeTextColor = "#334155"
+grayColor = "#64748B"
+blueColor = "#2563EB"
+greenColor = "#059669"
+redColor = "#E11D48"
+yellowColor = "#D97706"
+orangeColor = "#EA580C"
+violetColor = "#7C3AED"
+chartCategoricalColors = [
+    "#4F46E5",
+    "#10B981",
+    "#F43F5E",
+    "#F59E0B",
+    "#0EA5E9",
+    "#8B5CF6",
+    "#64748B",
+]
+dataframeBorderColor = "#E2E8F0"
+dataframeHeaderBackgroundColor = "#F8FAFC"
+dataframeHeaderTextColor = "#334155"
+
+[theme.dark]
+primaryColor = "#818CF8"
+backgroundColor = "#09090B"
+secondaryBackgroundColor = "#18181B"
+codeBackgroundColor = "#27272A"
+textColor = "#FAFAFA"
+linkColor = "#A5B4FC"
+borderColor = "#27272A"
+codeTextColor = "#E4E4E7"
+grayColor = "#A1A1AA"
+blueColor = "#60A5FA"
+greenColor = "#34D399"
+redColor = "#FB7185"
+yellowColor = "#FBBF24"
+orangeColor = "#FB923C"
+violetColor = "#A78BFA"
+chartCategoricalColors = [
+    "#818CF8",
+    "#34D399",
+    "#FB7185",
+    "#FBBF24",
+    "#38BDF8",
+    "#C084FC",
+    "#94A3B8",
+]
+dataframeBorderColor = "#27272A"
+dataframeHeaderBackgroundColor = "#18181B"
+dataframeHeaderTextColor = "#E4E4E7"
+
+[theme.sidebar]
+paddingTop = "1rem"
+paddingBottom = "1.5rem"
+
+[theme.light.sidebar]
+backgroundColor = "#F8FAFC"
+secondaryBackgroundColor = "#F1F5F9"
+codeBackgroundColor = "#E2E8F0"
+textColor = "#0F172A"
+borderColor = "#E2E8F0"
+primaryColor = "#4F46E5"
+linkColor = "#4F46E5"
+
+[theme.dark.sidebar]
+backgroundColor = "#09090B"
+secondaryBackgroundColor = "#18181B"
+codeBackgroundColor = "#27272A"
+textColor = "#FAFAFA"
+borderColor = "#27272A"
+primaryColor = "#818CF8"
+linkColor = "#A5B4FC"

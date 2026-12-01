@@ -1,8 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 工科多源学习资源与动态规划助手 —— Streamlit 主入口（赵殷昊维护）。
-采用 .streamlit/config.toml 现代双模主题 + Material Symbols 图标导航，
-全链路接通李政 M1~M3 后端（SQLite 存储、GitHub 聚合推荐、SM-2 遗忘曲线与动态重排）。
+采用 LN4 碳纤维暗黑 × 荧光青柠高定视觉体系，全链路接通李政 M1~M3 后端。
 """
 
 import streamlit as st
@@ -20,7 +19,7 @@ from ui.export_view import check_backend_ready_zyh, render_export_settings_page_
 from ui.planner_view import render_planner_page_zyh
 from ui.quiz_view import render_quiz_page_zyh
 from ui.resources_view import render_resources_page_zyh
-from ui.styles import inject_custom_css_zyh
+from ui.styles import inject_custom_css_zyh, render_sidebar_brand_zyh
 
 
 def init_session_state_zyh() -> tuple[list[str], bool]:
@@ -45,10 +44,9 @@ def format_nav_label_zyh(page_key: str) -> str:
 
 
 def render_sidebar_zyh(subjects: list[str], db_connected: bool) -> tuple[str, str]:
-    """渲染现代极简侧边栏并返回当前选择的学科与页面名称。"""
+    """渲染暗黑赛号遥测风侧边栏并返回当前选择的学科与页面名称。"""
     with st.sidebar:
-        st.markdown("### :material/school: CS-Planner")
-        st.caption("工科多源学习资源与动态规划平台")
+        render_sidebar_brand_zyh()
 
         subject = st.selectbox(
             "当前学习学科",
@@ -75,21 +73,21 @@ def render_sidebar_zyh(subjects: list[str], db_connected: bool) -> tuple[str, st
         all_ready = db_connected and all(backend_map.values())
         with st.container(border=True):
             if all_ready:
-                st.badge("M1~M3 全链路就绪", icon=":material/check_circle:", color="green")
+                st.badge("M1~M3 全链路在线", icon=":material/bolt:", color="green")
             elif db_connected:
                 st.badge("SQLite 已连接", icon=":material/database:", color="blue")
             else:
                 st.badge("离线 Mock 兜底", icon=":material/cloud_off:", color="orange")
-            st.caption("成员：赵殷昊 (_zyh) · 李政 (_lz)")
-            st.caption("右上角菜单可随时切换浅色 / 深色模式")
+            st.caption("TEAM // 赵殷昊 (_zyh) · 李政 (_lz)")
+            st.caption("ENGINE // SQLite · SM-2 · ECharts")
     return subject, page
 
 
 def main_zyh() -> None:
-    """应用主入口函数：配置页面、实时读取数据库并路由至对应视图。"""
+    """应用主入口函数：配置页面、注入高定视觉并实时路由至对应视图。"""
     st.set_page_config(
-        page_title="CS-Planner · 工科多源学习资源与动态规划助手",
-        page_icon=":material/school:",
+        page_title="CS-Planner · 工科动态学习规划引擎",
+        page_icon=":material/bolt:",
         layout="wide",
         initial_sidebar_state="expanded",
     )

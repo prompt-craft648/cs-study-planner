@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """
 学情总览看板页面（赵殷昊维护）。
-采用现代 SaaS 看板布局：4 宫格带迷你趋势图的 KPI 指标卡、Apache ECharts 平滑遗忘曲线与环形分布图、
-内嵌 14 天微缩遗忘曲线与进度条的知识点图谱表，以及 M2 学情驱动推荐卡片。
+LN4 赛车遥测风暗黑看板：4 宫格带迷你趋势图 KPI 卡、荧光青柠 × 霓虹色系 Apache ECharts 曲线与环形图、
+内嵌 10 天微缩衰减曲线与进度条的数据表，以及 M2 学情驱动智能推荐。
 所有自定义函数严格以 _zyh 结尾。
 """
 
@@ -23,19 +23,19 @@ from ui.styles import (
 
 
 def build_retention_figure_zyh(nodes: list[dict[str, Any]]) -> dict[str, Any]:
-    """构建未来 14 天 SM-2 记忆保留率预测曲线的 Apache ECharts 配置字典。"""
+    """构建 LN4 遥测霓虹风格的未来 14 天 SM-2 记忆保留率预测曲线（Apache ECharts）。"""
     active_nodes = [n for n in nodes if n.get("status") != "pending"]
     if not active_nodes:
         active_nodes = nodes[:2]
 
-    days = [f"第{d}天" for d in range(15)]
+    days = [f"D+{d}" for d in range(15)]
     table_data: dict[str, list[Any]] = {"day": days}
     series: list[dict[str, Any]] = []
     status_colors = {
-        "mastered": "#10B981",
-        "learning": "#4F46E5",
-        "weak": "#F43F5E",
-        "pending": "#94A3B8",
+        "mastered": "#00F0B5",
+        "learning": "#D2FF00",
+        "weak": "#FF3B5C",
+        "pending": "#8F9389",
     }
 
     for idx, node in enumerate(active_nodes[:5]):
@@ -46,6 +46,7 @@ def build_retention_figure_zyh(nodes: list[dict[str, Any]]) -> dict[str, Any]:
             curve = load_retention_curve_zyh(ef=ef, interval_days=interval, days_ahead=14)
             col_name = f"{node.get('name', f'节点{idx + 1}')}（{format_node_status_zyh(status)}）"
             table_data[col_name] = [pt["retention"] for pt in curve]
+            color = status_colors.get(status, "#D2FF00")
 
             series_cfg: dict[str, Any] = {
                 "name": col_name,
@@ -54,18 +55,21 @@ def build_retention_figure_zyh(nodes: list[dict[str, Any]]) -> dict[str, Any]:
                 "symbolSize": 6,
                 "encode": {"x": "day", "y": col_name},
                 "lineStyle": {
-                    "width": 2.5,
+                    "width": 2.8,
+                    "color": color,
                     "type": "dashed" if status == "weak" else "solid",
+                    "shadowBlur": 10,
+                    "shadowColor": "rgba(210, 255, 0, 0.28)" if color == "#D2FF00" else "rgba(0, 0, 0, 0.35)",
                 },
-                "itemStyle": {"color": status_colors.get(status, "#4F46E5")},
+                "itemStyle": {"color": color},
                 "areaStyle": {"opacity": 0.08},
             }
             if idx == 0:
                 series_cfg["markLine"] = {
                     "silent": True,
                     "symbol": "none",
-                    "lineStyle": {"color": "#E11D48", "type": "dashed", "width": 1.5},
-                    "label": {"formatter": "70% 复习警戒线", "position": "insideEndTop"},
+                    "lineStyle": {"color": "#FF3B5C", "type": "dashed", "width": 1.5},
+                    "label": {"formatter": "70% 警戒线", "position": "insideEndTop", "color": "#FF3B5C"},
                     "data": [{"yAxis": 70}],
                 }
             series.append(series_cfg)
@@ -74,23 +78,37 @@ def build_retention_figure_zyh(nodes: list[dict[str, Any]]) -> dict[str, Any]:
 
     df = pd.DataFrame(table_data)
     return {
+        "backgroundColor": "transparent",
         "tooltip": {"trigger": "axis"},
-        "legend": {"bottom": 0, "type": "scroll"},
-        "grid": {"left": 44, "right": 24, "top": 24, "bottom": 48},
+        "legend": {"bottom": 0, "type": "scroll", "textStyle": {"color": "#C5C8BF"}},
+        "grid": {"left": 46, "right": 24, "top": 24, "bottom": 48},
         "dataset": {"source": df},
-        "xAxis": {"type": "category", "boundaryGap": False},
-        "yAxis": {"type": "value", "min": 0, "max": 100, "name": "保留率(%)"},
+        "xAxis": {
+            "type": "category",
+            "boundaryGap": False,
+            "axisLine": {"lineStyle": {"color": "#2E302B"}},
+            "axisLabel": {"color": "#989B92"},
+        },
+        "yAxis": {
+            "type": "value",
+            "min": 0,
+            "max": 100,
+            "name": "保留率(%)",
+            "nameTextStyle": {"color": "#989B92"},
+            "axisLabel": {"color": "#989B92"},
+            "splitLine": {"lineStyle": {"color": "#232520", "type": "dashed"}},
+        },
         "series": series,
     }
 
 
 def build_mastery_figure_zyh(nodes: list[dict[str, Any]]) -> dict[str, Any]:
-    """构建当前学科知识点掌握状态环形分布图（Apache ECharts Donut）。"""
+    """构建霓虹高对比度掌握状态环形分布图（Apache ECharts Donut）。"""
     order = [
-        ("mastered", "已掌握", "#10B981"),
-        ("learning", "学习中", "#4F46E5"),
-        ("weak", "薄弱待补", "#F43F5E"),
-        ("pending", "未开始", "#94A3B8"),
+        ("mastered", "已掌握", "#00F0B5"),
+        ("learning", "学习中", "#D2FF00"),
+        ("weak", "薄弱待补", "#FF3B5C"),
+        ("pending", "未开始", "#4B4E47"),
     ]
     counts = {k: 0 for k, _, _ in order}
     for n in nodes:
@@ -103,20 +121,21 @@ def build_mastery_figure_zyh(nodes: list[dict[str, Any]]) -> dict[str, Any]:
         if counts[key] > 0
     ]
     if not pie_data:
-        pie_data = [{"name": "暂无数据", "value": 1, "itemStyle": {"color": "#CBD5E1"}}]
+        pie_data = [{"name": "暂无数据", "value": 1, "itemStyle": {"color": "#2E302B"}}]
 
     return {
+        "backgroundColor": "transparent",
         "tooltip": {"trigger": "item", "formatter": "{b}: {c} 个 ({d}%)"},
-        "legend": {"bottom": 0, "icon": "circle"},
+        "legend": {"bottom": 0, "icon": "rect", "textStyle": {"color": "#C5C8BF"}},
         "series": [
             {
                 "name": "掌握状态",
                 "type": "pie",
-                "radius": ["48%", "74%"],
+                "radius": ["52%", "76%"],
                 "center": ["50%", "44%"],
                 "avoidLabelOverlap": True,
-                "itemStyle": {"borderRadius": 6, "borderWidth": 2},
-                "label": {"show": True, "formatter": "{b}\n{c}个"},
+                "itemStyle": {"borderRadius": 4, "borderColor": "#141513", "borderWidth": 3},
+                "label": {"show": True, "formatter": "{b}\n{c}个", "color": "#E5E7DF"},
                 "data": pie_data,
             }
         ],
@@ -124,7 +143,7 @@ def build_mastery_figure_zyh(nodes: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def build_quiz_trend_figure_zyh(quiz_history: list[dict[str, Any]]) -> dict[str, Any]:
-    """构建近期自测正确率平滑面积趋势图（Apache ECharts）。"""
+    """构建荧光青柠色系自测正确率遥测面积趋势图（Apache ECharts）。"""
     ordered = list(reversed(quiz_history[:12]))
     df = pd.DataFrame(
         {
@@ -133,11 +152,25 @@ def build_quiz_trend_figure_zyh(quiz_history: list[dict[str, Any]]) -> dict[str,
         }
     )
     return {
+        "backgroundColor": "transparent",
         "tooltip": {"trigger": "axis"},
-        "grid": {"left": 44, "right": 24, "top": 24, "bottom": 36},
+        "grid": {"left": 46, "right": 24, "top": 24, "bottom": 36},
         "dataset": {"source": df},
-        "xAxis": {"type": "category", "boundaryGap": False},
-        "yAxis": {"type": "value", "min": 0, "max": 100, "name": "正确率(%)"},
+        "xAxis": {
+            "type": "category",
+            "boundaryGap": False,
+            "axisLine": {"lineStyle": {"color": "#2E302B"}},
+            "axisLabel": {"color": "#989B92"},
+        },
+        "yAxis": {
+            "type": "value",
+            "min": 0,
+            "max": 100,
+            "name": "正确率(%)",
+            "nameTextStyle": {"color": "#989B92"},
+            "axisLabel": {"color": "#989B92"},
+            "splitLine": {"lineStyle": {"color": "#232520", "type": "dashed"}},
+        },
         "series": [
             {
                 "name": "正确率",
@@ -145,14 +178,19 @@ def build_quiz_trend_figure_zyh(quiz_history: list[dict[str, Any]]) -> dict[str,
                 "smooth": True,
                 "symbolSize": 7,
                 "encode": {"x": "attempt", "y": "正确率"},
-                "lineStyle": {"width": 2.5, "color": "#4F46E5"},
-                "itemStyle": {"color": "#4F46E5"},
-                "areaStyle": {"opacity": 0.14},
+                "lineStyle": {
+                    "width": 2.8,
+                    "color": "#D2FF00",
+                    "shadowBlur": 12,
+                    "shadowColor": "rgba(210, 255, 0, 0.35)",
+                },
+                "itemStyle": {"color": "#D2FF00"},
+                "areaStyle": {"color": "#D2FF00", "opacity": 0.12},
                 "markLine": {
                     "silent": True,
                     "symbol": "none",
-                    "lineStyle": {"color": "#F43F5E", "type": "dotted", "width": 1.5},
-                    "label": {"formatter": "60% 补弱阈值", "position": "insideEndTop"},
+                    "lineStyle": {"color": "#FF3B5C", "type": "dotted", "width": 1.5},
+                    "label": {"formatter": "60% 补弱阈值", "position": "insideEndTop", "color": "#FF3B5C"},
                     "data": [{"yAxis": 60}],
                 },
             }
@@ -167,19 +205,19 @@ def render_dashboard_page_zyh(
     quiz_history: list[dict[str, Any]],
     db_connected: bool = False,
 ) -> None:
-    """渲染现代高定风格学情总览看板页面。"""
+    """渲染 LN4 暗黑高能风格学情总览看板页面。"""
     badges = (
         [
-            ("SQLite 实时", ":material/database:", "green"),
-            ("SM-2 遗忘曲线", ":material/show_chart:", "blue"),
-            ("M2 智能推荐", ":material/auto_awesome:", "violet"),
+            ("SQLITE LIVE", ":material/database:", "green"),
+            ("SM-2 ENGINE", ":material/show_chart:", "blue"),
+            ("M2 RECOMMENDER", ":material/auto_awesome:", "violet"),
         ]
         if db_connected
-        else [("离线模拟模式", ":material/cloud_off:", "orange")]
+        else [("OFFLINE MOCK", ":material/cloud_off:", "orange")]
     )
     render_page_header_zyh(
         title=f"学情总览看板 · {subject}",
-        subtitle="实时追踪工科知识前置依赖、SM-2 记忆衰减轨迹与动态复习负荷",
+        subtitle="实时遥测工科知识前置依赖、SM-2 记忆衰减轨迹与动态复习负荷",
         icon=":material/dashboard:",
         badges=badges,
     )
@@ -196,7 +234,6 @@ def render_dashboard_page_zyh(
         else 0
     )
 
-    # 迷你趋势图数据
     mastery_spark = [int(float(n.get("last_score", 0)) * 100) for n in nodes] or [0]
     due_spark = [float(d.get("current_retention", 50)) for d in due_nodes] or [100, 88, 76]
     task_spark = [float(t.get("allocated_hours", 1.0)) for t in tasks[:10]] or [0]
@@ -260,8 +297,8 @@ def render_dashboard_page_zyh(
     col_left, col_right = st.columns([3, 2], gap="medium")
     with col_left:
         with st.container(border=True):
-            st.markdown("##### :material/show_chart: 未来 14 天记忆保留率预测（SM-2 模型）")
-            st.caption("曲线跌破 70% 虚线时，系统自动将其纳入高危复习优先级")
+            st.markdown("##### :material/show_chart: 未来 14 天记忆保留率遥测曲线（SM-2）")
+            st.caption("曲线跌破 70% 红色警戒线时，系统自动拉升其复习优先级")
             st.echarts_chart(
                 build_retention_figure_zyh(nodes),
                 height=340,
@@ -279,7 +316,7 @@ def render_dashboard_page_zyh(
 
     if quiz_history:
         with st.container(border=True):
-            st.markdown("##### :material/trending_up: 近期自测正确率变化趋势")
+            st.markdown("##### :material/trending_up: 近期自测正确率遥测趋势")
             st.caption("低于 60% 阈值将触发间隔重置与次日卡壳补弱重排")
             st.echarts_chart(
                 build_quiz_trend_figure_zyh(quiz_history),
@@ -287,7 +324,6 @@ def render_dashboard_page_zyh(
                 alt=f"{subject}近期自测正确率变化趋势图",
             )
 
-    # 学情驱动智能推荐卡片
     with st.container(border=True):
         st.markdown("##### :material/auto_awesome: 学情驱动智能资源推荐（M2）")
         if nodes and db_connected:
@@ -326,7 +362,7 @@ def render_dashboard_page_zyh(
                             tags_md = " ".join(f":gray-badge[{t}]" for t in (item.get("tags") or [])[:3])
                             st.markdown(
                                 f"{format_source_badge_md_zyh(item.get('source', ''))} "
-                                f":violet-badge[质量分 {item.get('quality_score', 0)}] {tags_md}"
+                                f":yellow-badge[质量分 {item.get('quality_score', 0)}] {tags_md}"
                             )
                             st.caption(item.get("description", ""))
                             url = str(item.get("url", ""))
@@ -342,7 +378,6 @@ def render_dashboard_page_zyh(
         else:
             st.caption("连接真实数据库后将在此展示基于节点掌握度的个性化推荐资源。")
 
-    # 带微缩曲线与进度条的现代数据表
     with st.container(border=True):
         st.markdown("##### :material/account_tree: 知识点前置图谱与 SM-2 参数明细")
         if nodes:
@@ -375,7 +410,7 @@ def render_dashboard_page_zyh(
                     "状态": st.column_config.MultiselectColumn(
                         "状态",
                         options=["已掌握", "学习中", "薄弱待补", "未开始"],
-                        color=["#10B981", "#4F46E5", "#F43F5E", "#94A3B8"],
+                        color=["#00F0B5", "#D2FF00", "#FF3B5C", "#8F9389"],
                     ),
                     "掌握正确率": st.column_config.ProgressColumn(
                         "上次正确率",

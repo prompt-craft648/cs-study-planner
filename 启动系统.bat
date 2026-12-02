@@ -17,7 +17,12 @@ if not exist ".venv\Scripts\python.exe" (
         pause
         exit /b 1
     )
-    echo [2/3] 正在安装项目依赖包（优先使用清华镜像源）...
+)
+
+echo [检查] 正在校验运行依赖（Streamlit ^>= 1.67、pandas、python-docx、openai 等）...
+".venv\Scripts\python.exe" -c "import streamlit, requests, pandas, docx, openai; v=tuple(int(x) for x in streamlit.__version__.split('.')[:2]); assert v >= (1, 67)" 2>nul
+if errorlevel 1 (
+    echo [安装] 检测到依赖缺失或版本过旧，正在自动同步 requirements.txt（优先清华镜像）...
     ".venv\Scripts\python.exe" -m pip install -i https://pypi.tuna.tsinghua.edu.cn/simple -r requirements.txt
     if errorlevel 1 (
         echo [提示] 镜像源安装异常，正在回退默认 PyPI 源重试...
@@ -29,9 +34,10 @@ if not exist ".venv\Scripts\python.exe" (
         )
     )
 ) else (
-    echo [1/2] 已检测到现有虚拟环境 .venv，跳过安装步骤。
+    echo [就绪] 依赖环境校验通过。
 )
 
+echo.
 echo [启动] 正在初始化本地 SQLite 数据库并启动 Web 界面...
 echo [提示] 启动后浏览器会自动打开 http://localhost:8501 ；关闭本窗口或按 Ctrl+C 即可停止服务。
 echo.

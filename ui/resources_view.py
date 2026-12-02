@@ -157,6 +157,11 @@ def render_resources_page_zyh(
                 format_func=format_resource_status_cn_zyh,
                 key="res_st_filter",
             )
+        auto_attach = st.checkbox(
+            f"联网搜索结果自动归入《{subject}》（默认关闭，避免无关仓库混入学科推荐；可在满意的卡片上单独点「归入」）",
+            value=False,
+            key=f"res_auto_attach_{subject}",
+        )
 
     base_items = load_resources_zyh(subject="") if scope_filter == "全部资源库" else resources
     active_items = base_items
@@ -171,7 +176,7 @@ def render_resources_page_zyh(
     kw_clean = kw.strip()
     cached_pack = st.session_state.get("last_search_pack")
     from_search_pack = False
-    search_target_subject = subject if scope_filter == "当前学科" else ""
+    search_target_subject = subject if auto_attach else ""
     if trigger_live:
         if not kw_clean:
             st.warning("请先输入计算机学习关键词再点击「聚合搜索」。", icon=":material/warning:")

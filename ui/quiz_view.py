@@ -123,21 +123,34 @@ def render_quiz_page_zyh(
     )
 
     node_names = [n.get("name", "") for n in nodes] or ["默认知识点"]
-    # 支持从看板或错题本「重新练习」跳转时自动选中目标知识点
+    # 支持从看板或错题本「重新练习」跳转时自动选中目标知识点并一步切回在线自测
     pending_node = st.session_state.pop("pending_quiz_node", None)
     if pending_node and pending_node in node_names:
         st.session_state["quiz_node_select"] = pending_node
     elif st.session_state.get("quiz_node_select") not in node_names:
         st.session_state["quiz_node_select"] = node_names[0]
 
-    tab_quiz, tab_wrong = st.tabs([":material/edit_note: 在线自测", ":material/history_edu: 历史测验与错题本"])
+    pending_view = st.session_state.pop("pending_quiz_view", None)
+    if pending_view in ("在线自测", "历史测验与错题本"):
+        st.session_state["quiz_active_view"] = pending_view
+    elif st.session_state.get("quiz_active_view") not in ("在线自测", "历史测验与错题本"):
+        st.session_state["quiz_active_view"] = "在线自测"
+
+    active_view = st.segmented_control(
+        "刷题视图切换",
+        options=["在线自测", "历史测验与错题本"],
+        format_func=lambda v: f":material/edit_note: {v}" if v == "在线自测" else f":material/history_edu: {v}",
+        required=True,
+        label_visibility="collapsed",
+        key="quiz_active_view",
+    )
 
     if "generated_quizzes" not in st.session_state:
         st.session_state["generated_quizzes"] = {}
     if "last_quiz_results" not in st.session_state:
         st.session_state["last_quiz_results"] = {}
 
-    with tab_quiz:
+    if active_view == "在线自测":
         with st.container(border=True):
             col_sel, col_btn = st.columns([3.6, 1.4], vertical_alignment="bottom")
             with col_sel:
@@ -262,7 +275,7 @@ def render_quiz_page_zyh(
         if quiz_cache_key in st.session_state["last_quiz_results"]:
             render_quiz_result_panel_zyh(st.session_state["last_quiz_results"][quiz_cache_key])
 
-    with tab_wrong:
+    else:
         latest_history = load_quiz_history_zyh(subject=subject) if db_connected else quiz_history
         if not latest_history:
             st.caption("当前学科暂无历史测验记录，完成首次自测后将自动归档在此。")
@@ -319,5 +332,5 @@ def render_quiz_page_zyh(
                         width="content",
                     ):
                         st.session_state["pending_quiz_node"] = rec_node
-                        st.toast(f"已为你选中「{rec_node}」，请切换到上方「在线自测」标签页作答！", icon=":material/edit_note:")
+                        st.session_state["pending_quiz_view"] = "在线自测"
                         st.rerun()

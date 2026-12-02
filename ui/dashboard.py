@@ -156,6 +156,117 @@ def build_mastery_figure_zyh(nodes: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def build_dag_figure_zyh(nodes: list[dict[str, Any]]) -> dict[str, Any]:
+    """构建按拓扑层级排布的知识点前置依赖有向图（Apache ECharts Graph），颜色实时映射掌握状态。"""
+    if not nodes:
+        return {"backgroundColor": "transparent", "series": []}
+
+    by_name = {str(n.get("name", "")): n for n in nodes if n.get("name")}
+    # 计算每个节点的拓扑深度，确保左到右清晰分层无重叠
+    depth_map: dict[str, int] = {}
+    for name in by_name:
+        depth_map[name] = 0
+    for _ in range(len(by_name)):
+        changed = False
+        for name, node in by_name.items():
+            prereqs = [p for p in (node.get("prerequisites") or []) if p in by_name and p != name]
+            if prereqs:
+                new_d = max(depth_map[p] for p in prereqs) + 1
+                if new_d > depth_map[name]:
+                    depth_map[name] = new_d
+                    changed = True
+        if not changed:
+            break
+
+    layers: dict[int, list[str]] = {}
+    for name, d in depth_map.items():
+        layers.setdefault(d, []).append(name)
+
+    style_map = {
+        "mastered": ("#00F0B5", "#111112", "#00F0B5"),
+        "learning": ("#D2FF00", "#111112", "#D2FF00"),
+        "weak": ("#FF3B5C", "#FFFFFF", "#FF6B81"),
+        "pending": ("#232620", "#D6D9CE", "#64695D"),
+    }
+
+    graph_nodes: list[dict[str, Any]] = []
+    graph_links: list[dict[str, Any]] = []
+    max_depth = max(layers.keys(), default=0)
+    x_step = 180 if max_depth <= 6 else 145
+
+    for depth, names in sorted(layers.items()):
+        count_in_layer = len(names)
+        for row_idx, name in enumerate(names):
+            node = by_name[name]
+            status = str(node.get("status", "pending"))
+            bg, fg, border = style_map.get(status, style_map["pending"])
+            y_pos = (row_idx - (count_in_layer - 1) / 2.0) * 115
+            # 略微错开单链纵坐标，视觉上更有层次且防止长标签互相贴近
+            if count_in_layer == 1 and max_depth >= 4:
+                y_pos = -26 if depth % 2 == 0 else 26
+            status_cn = format_node_status_zyh(status)
+            diff_stars = "★" * int(node.get("difficulty", 1) or 1)
+            next_rev = node.get("next_review_date") or "未开始"
+            tip = (
+                f"<b>{name}</b><br/>"
+                f"状态：{status_cn}<br/>"
+                f"预计学时：{node.get('estimated_hours', 1.0)}h ｜ 难度：{diff_stars}<br/>"
+                f"熟练度 EF：{round(float(node.get('ef', 2.5)), 2)} ｜ 下次复习：{next_rev}"
+            )
+            graph_nodes.append(
+                {
+                    "name": name,
+                    "x": depth * x_step,
+                    "y": y_pos,
+                    "symbol": "roundRect",
+                    "symbolSize": [max(86, min(132, len(name) * 15 + 22)), 40],
+                    "itemStyle": {
+                        "color": bg,
+                        "borderColor": border,
+                        "borderWidth": 2,
+                        "shadowBlur": 12 if status in ("weak", "learning", "mastered") else 0,
+                        "shadowColor": "rgba(210, 255, 0, 0.28)" if status == "learning" else "rgba(0, 0, 0, 0.4)",
+                    },
+                    "label": {
+                        "show": True,
+                        "color": fg,
+                        "fontWeight": 700,
+                        "fontSize": 12,
+                    },
+                    "tooltip": {"formatter": tip},
+                }
+            )
+            for pre in node.get("prerequisites") or []:
+                if pre in by_name and pre != name:
+                    graph_links.append(
+                        {
+                            "source": pre,
+                            "target": name,
+                            "lineStyle": {"color": "#787E70", "width": 2, "curveness": 0.08},
+                        }
+                    )
+
+    return {
+        "backgroundColor": "transparent",
+        "tooltip": {"trigger": "item"},
+        "series": [
+            {
+                "type": "graph",
+                "layout": "none",
+                "roam": True,
+                "edgeSymbol": ["none", "arrow"],
+                "edgeSymbolSize": [4, 10],
+                "data": graph_nodes,
+                "links": graph_links,
+                "emphasis": {
+                    "focus": "adjacency",
+                    "lineStyle": {"color": "#D2FF00", "width": 3},
+                },
+            }
+        ],
+    }
+
+
 def build_quiz_trend_figure_zyh(quiz_history: list[dict[str, Any]]) -> dict[str, Any]:
     """构建自测正确率变化趋势图（Apache ECharts）。"""
     ordered = list(reversed(quiz_history[:12]))
@@ -403,10 +514,9 @@ def render_dashboard_page_zyh(
 
             rec_items = rec_pack.get("items") or []
             if rec_items:
-                rec_cols = st.columns(2, gap="medium")
-                for idx, item in enumerate(rec_items):
-                    with rec_cols[idx % 2]:
-                        with st.container(border=True):
+                with st.grid(2, gap="medium"):
+                    for item in rec_items:
+                        with st.container(border=True, height="stretch"):
                             st.markdown(f"**{item.get('title', '')}**")
                             tags_md = " ".join(
                                 f":gray-badge[{format_tag_cn_zyh(t)}]"
@@ -431,7 +541,22 @@ def render_dashboard_page_zyh(
             st.caption("连接本地数据库后将根据节点掌握度自动匹配入门或实战资源。")
 
     with st.container(border=True):
-        st.markdown("##### :material/account_tree: 知识点前置图谱与复习参数")
+        st.markdown("##### :material/hub: 知识前置依赖拓扑图（DAG 实时学情）")
+        st.caption(
+            "箭头表示前置依赖方向（支持拖拽缩放与悬停查看参数）："
+            " :green-badge[已掌握]  :yellow-badge[学习中]  :red-badge[薄弱待补]  :gray-badge[未开始]"
+        )
+        if nodes:
+            st.echarts_chart(
+                build_dag_figure_zyh(nodes),
+                height=220,
+                alt=f"{subject}知识点前置依赖有向无环拓扑图",
+            )
+        else:
+            st.caption("暂无知识点拓扑数据。")
+
+    with st.container(border=True):
+        st.markdown("##### :material/account_tree: 知识点明细与 SM-2 复习参数")
         st.caption("未开始学习的节点暂不计算记忆衰减曲线；完成首次自测后自动生成 SM-2 复习周期")
         if nodes:
             rows = []
@@ -462,7 +587,7 @@ def render_dashboard_page_zyh(
                         "上次正确率": int(round(float(n.get("last_score", 0)) * 100)) if is_started else None,
                         "10天衰减": mini_curve,
                         "EF": round(ef_val, 2),
-                        "间隔(天)": f"{iv_val}天" if is_started else "-",
+                        "间隔": f"{iv_val}天" if is_started else "-",
                         "下次复习日": n.get("next_review_date") or "-",
                     }
                 )
@@ -472,23 +597,31 @@ def render_dashboard_page_zyh(
                 width="stretch",
                 alt=f"{subject}知识点前置依赖与SM-2参数明细表",
                 column_config={
+                    "知识点": st.column_config.TextColumn("知识点", width="small"),
+                    "前置依赖": st.column_config.TextColumn("前置依赖", width="small"),
                     "状态": st.column_config.MultiselectColumn(
                         "状态",
+                        width="small",
                         options=["已掌握", "学习中", "薄弱待补", "未开始"],
                         color=["#00F0B5", "#D2FF00", "#FF3B5C", "#8F9389"],
                     ),
+                    "今日保留率": st.column_config.TextColumn("今日保留率", width="small"),
                     "上次正确率": st.column_config.ProgressColumn(
                         "上次正确率",
+                        width="small",
                         min_value=0,
                         max_value=100,
                         format="%d%%",
                     ),
                     "10天衰减": st.column_config.LineChartColumn(
                         "未来10天",
+                        width="small",
                         y_min=0,
                         y_max=100,
                     ),
-                    "EF": st.column_config.NumberColumn("EF", format="%.2f"),
+                    "EF": st.column_config.NumberColumn("EF", width="small", format="%.2f"),
+                    "间隔": st.column_config.TextColumn("间隔", width="small"),
+                    "下次复习日": st.column_config.TextColumn("下次复习日", width="small"),
                 },
             )
         else:

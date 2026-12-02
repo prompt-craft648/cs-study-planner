@@ -64,6 +64,7 @@ from services.data_bridge import (
 from services.exporter import build_docx_report_bytes_zyh, build_markdown_report_zyh
 from services.mock_provider import get_mock_sample_questions_zyh, get_node_question_bank_zyh
 from ui.dashboard import (
+    build_dag_figure_zyh,
     build_mastery_figure_zyh,
     build_quiz_trend_figure_zyh,
     build_retention_figure_zyh,
@@ -291,6 +292,9 @@ def test_cold_start_full_loop_zyh(tmp_db: str) -> None:
     build_retention_figure_zyh(py_nodes)
     build_mastery_figure_zyh(py_nodes)
     build_quiz_trend_figure_zyh(py_hist)
+    dag_opt = build_dag_figure_zyh(py_nodes)
+    assert dag_opt["series"] and len(dag_opt["series"][0]["data"]) == len(py_nodes)
+    assert len(dag_opt["series"][0]["links"]) >= len(py_nodes) - 1
 
     weak_node = next(n for n in py_nodes if n["status"] == "weak")
     mastered_node = next(n for n in py_nodes if n["status"] == "mastered")

@@ -229,15 +229,28 @@ def render_planner_page_zyh(
     for t in current_tasks:
         node_task_types.setdefault(str(t.get("node_name", "")), set()).add(str(t.get("task_type", "")))
 
-    # 整体进度条（原生控件，0% 时为空轨，避免满绿误导）
+    # 整体进度条 + 「仅看未完成任务」快捷开关
     done_total = sum(1 for t in current_tasks if t.get("completed"))
-    st.progress(
-        done_total / len(current_tasks),
-        text=f"当前日程完成进度：{done_total} / {len(current_tasks)} 项（{int(done_total / len(current_tasks) * 100)}%）",
-    )
+    prog_col, filter_col = st.columns([4.2, 1.4], vertical_alignment="center")
+    with prog_col:
+        st.progress(
+            done_total / len(current_tasks),
+            text=f"当前日程完成进度：{done_total} / {len(current_tasks)} 项（{int(done_total / len(current_tasks) * 100)}%）",
+        )
+    with filter_col:
+        only_pending = st.checkbox(
+            "仅看未完成任务",
+            value=False,
+            key=f"planner_only_pending_{subject}",
+        )
+
+    visible_tasks = [t for t in current_tasks if not t.get("completed")] if only_pending else current_tasks
+    if not visible_tasks:
+        st.success("当前所有日程任务均已打卡完成！", icon=":material/done_all:")
+        return
 
     # 按日期分组的可折叠时间线
-    grouped = group_tasks_by_date_zyh(current_tasks)
+    grouped = group_tasks_by_date_zyh(visible_tasks)
     for g_idx, (plan_date, day_tasks) in enumerate(grouped.items()):
         day_hours = round(sum(float(t.get("allocated_hours", 0)) for t in day_tasks), 2)
         day_done = sum(1 for t in day_tasks if t.get("completed"))

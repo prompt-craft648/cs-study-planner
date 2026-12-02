@@ -104,9 +104,14 @@ def inject_custom_css_zyh() -> None:
         }
 
         /* 提升深色背景下未勾选复选框与单选圆圈的边框可见度 */
-        label[data-baseweb="checkbox"] > span:first-child,
-        label[data-baseweb="radio"] > div:first-child {
-            border-color: #676C60 !important;
+        label[data-baseweb="checkbox"]:has(input:not(:checked)) > span:first-child,
+        label[data-baseweb="radio"]:has(input:not(:checked)) > div:first-child {
+            border: 1.5px solid #848A7C !important;
+            background-color: #161815 !important;
+        }
+        label[data-baseweb="checkbox"]:hover > span:first-child,
+        label[data-baseweb="radio"]:hover > div:first-child {
+            border-color: #D2FF00 !important;
         }
 
         /* 边框卡片悬停微光效果 */

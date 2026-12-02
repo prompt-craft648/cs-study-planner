@@ -300,7 +300,7 @@ def search_resources_bridge_zyh(
             from core.fetcher import search_all_resources_lz
 
             result = search_all_resources_lz(
-                keyword=kw, limit=limit, prefer_live=prefer_live, db_path=db_path
+                keyword=kw, limit=limit, prefer_live=prefer_live, db_path=db_path, subject=subject
             )
             if isinstance(result, dict) and "items" in result:
                 return result

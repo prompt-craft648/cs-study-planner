@@ -157,13 +157,14 @@ def render_resources_page_zyh(
     kw_clean = kw.strip()
     cached_pack = st.session_state.get("last_search_pack")
     from_search_pack = False
+    search_target_subject = subject if scope_filter == "当前学科" else ""
     if trigger_live:
         if not kw_clean:
             st.warning("请先输入计算机学习关键词再点击「聚合搜索」。", icon=":material/warning:")
         else:
             with st.spinner(f"正在从 GitHub 与本地缓存聚合检索「{kw_clean}」..."):
                 res_pack = search_resources_bridge_zyh(
-                    keyword=kw_clean, subject=subject, limit=15, prefer_live=True
+                    keyword=kw_clean, subject=search_target_subject, limit=15, prefer_live=True
                 )
             st.session_state["last_search_pack"] = {"keyword": kw_clean, "pack": res_pack}
             active_items = res_pack.get("items", base_items)
@@ -175,7 +176,7 @@ def render_resources_page_zyh(
             res_pack = cached_pack["pack"]
         else:
             res_pack = search_resources_bridge_zyh(
-                keyword=kw_clean, subject=subject, limit=15, prefer_live=False
+                keyword=kw_clean, subject=search_target_subject, limit=15, prefer_live=False
             )
         active_items = res_pack.get("items", base_items)
         src_mode_tag = res_pack.get("source_mode", "cache")

@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """
 动态学习规划页面（赵殷昊维护）。
-提供 AI 创建新计算机学科（写入后自动切换）、考试/截止日期倒排学时测算、
-M3 动态排程与逾期高亮提醒、可折叠按日时间线打卡（打卡联动更新未开始节点）及学科删除管理。
+提供 AI 创建新学科（自动切换）、考试倒排学时测算、全中文排程依据、
+明确的学科管理/删除入口、准确进度条与可折叠按日时间线打卡。
 所有自定义函数严格以 _zyh 结尾。
 """
 
@@ -20,7 +20,11 @@ from services.data_bridge import (
     toggle_task_done_zyh,
     trigger_dynamic_replan_zyh,
 )
-from ui.styles import format_task_badge_md_zyh, render_page_header_zyh
+from ui.styles import (
+    format_plan_reason_zyh,
+    format_task_badge_md_zyh,
+    render_page_header_zyh,
+)
 
 
 def group_tasks_by_date_zyh(tasks: list[dict[str, Any]]) -> OrderedDict[str, list[dict[str, Any]]]:
@@ -57,18 +61,18 @@ def render_planner_page_zyh(
     tasks: list[dict[str, Any]],
     all_subjects: list[str] | None = None,
 ) -> None:
-    """渲染 AI 新学科路线创建、考试倒排测算、M3 动态重排与可折叠按日时间线打卡页面。"""
+    """渲染 AI 新学科路线创建、考试倒排测算、动态重排与可折叠按日时间线打卡页面。"""
     render_page_header_zyh(
         title=f"动态学习规划器 · {subject}",
-        subtitle="融合前置拓扑排序、考试倒排预算测算、高危遗忘复习与三态自适应重排",
+        subtitle="融合前置拓扑排序、考试倒排预算测算、遗忘复习与卡壳补弱，按日学时自动排程",
         icon=":material/calendar_month:",
         badges=[
-            ("Kahn 拓扑排程", ":material/account_tree:", "blue"),
+            ("拓扑依赖排程", ":material/account_tree:", "blue"),
             ("考试倒排 + 自适应重排", ":material/auto_fix_high:", "violet"),
         ],
     )
 
-    with st.expander("AI 创建新计算机学科学习路线（写入后自动切换）", icon=":material/add_circle:"):
+    with st.expander("创建新计算机学科学习路线（写入后自动切换）", icon=":material/add_circle:"):
         with st.form("create_roadmap_form"):
             new_subj = st.text_input("目标学科 / 技术主题", placeholder="例如：计算机网络、Linux运维、PyTorch深度学习...")
             new_goal = st.text_input("个人学习目标（可选）", placeholder="例如：3周掌握核心原理并完成期末实战项目")
@@ -125,7 +129,7 @@ def render_planner_page_zyh(
 
     # 顶部动态排程与考试倒排控制台
     with st.container(border=True):
-        ctrl_l, ctrl_exam, ctrl_btn, ctrl_manage = st.columns([2.2, 1.5, 1.4, 0.9], vertical_alignment="bottom")
+        ctrl_l, ctrl_exam, ctrl_btn, ctrl_manage = st.columns([2.1, 1.4, 1.5, 1.3], vertical_alignment="bottom")
         with ctrl_l:
             daily_hours = st.slider(
                 "每日可投入学习时长（小时）",
@@ -154,21 +158,22 @@ def render_planner_page_zyh(
             ):
                 res = trigger_dynamic_replan_zyh(subject, daily_hours, trigger_reason="hours_changed")
                 if res.get("ok"):
-                    st.session_state.setdefault("last_replan_adjustments", {})[subject] = res.get("adjustments", [])
+                    clean_adjs = [format_plan_reason_zyh(a) for a in (res.get("adjustments") or [])]
+                    st.session_state.setdefault("last_replan_adjustments", {})[subject] = clean_adjs
                     st.toast(f"动态重排完成，生成 {len(res.get('tasks', []))} 条日程！", icon=":material/check_circle:")
                 else:
                     st.error("；".join(res.get("adjustments") or ["重排失败"]), icon=":material/error:")
         with ctrl_manage:
             can_delete = bool(all_subjects and len(all_subjects) > 1)
-            with st.popover("学科", icon=":material/settings:", width="stretch"):
-                st.caption(f"当前学科：**{subject}**")
+            with st.popover("删除学科", icon=":material/delete_outline:", width="stretch"):
+                st.caption(f"危险操作：将级联删除《{subject}》的全部知识点、日程与测验记录。")
                 if can_delete:
                     confirm_del = st.checkbox(
-                        "确认级联删除该学科全部知识点与日程",
+                        "我已知晓并确认删除",
                         key=f"del_subj_chk_{subject}",
                     )
                     if st.button(
-                        "删除当前学科",
+                        "确认删除该学科",
                         type="primary",
                         disabled=not confirm_del,
                         key=f"del_subj_btn_{subject}",
@@ -178,7 +183,7 @@ def render_planner_page_zyh(
                             st.toast(f"已删除学科《{subject}》。", icon=":material/delete:")
                             st.rerun()
                 else:
-                    st.caption("系统至少保留 1 个学科，无法删除最后一个学科。")
+                    st.caption("系统至少保留 1 个学科，当前无法删除。")
 
         # 考试日期倒排预算实时测算条
         budget_info = calc_exam_budget_hint_zyh(nodes, exam_date, daily_hours)
@@ -197,7 +202,11 @@ def render_planner_page_zyh(
 
     last_adjs = st.session_state.get("last_replan_adjustments", {}).get(subject)
     if last_adjs:
-        st.info(" ｜ ".join(last_adjs), title="最近一次动态重排摘要", icon=":material/tune:")
+        st.info(
+            " ｜ ".join(format_plan_reason_zyh(a) for a in last_adjs),
+            title="最近一次重排说明",
+            icon=":material/tune:",
+        )
 
     current_tasks = load_tasks_zyh(subject, daily_hours=daily_hours)
     if not current_tasks:
@@ -210,12 +219,17 @@ def render_planner_page_zyh(
     )
     if overdue_cnt > 0:
         st.warning(
-            f"检测到 **{overdue_cnt} 项** 历史日期未完成（已逾期）任务；点击上方「按学情动态重排」即可从今日起平滑顺延重排。",
+            f"检测到 **{overdue_cnt} 项** 历史日期未完成（已逾期）任务；点击上方「按学情动态重排」即可从今日起平滑顺延。",
             title="逾期任务提醒",
             icon=":material/history_toggle_off:",
         )
 
-    # 整体进度条
+    # 识别同时存在「复习」与「新学」的节点，便于向用户清晰说明两类任务的区别
+    node_task_types: dict[str, set[str]] = {}
+    for t in current_tasks:
+        node_task_types.setdefault(str(t.get("node_name", "")), set()).add(str(t.get("task_type", "")))
+
+    # 整体进度条（原生控件，0% 时为空轨，避免满绿误导）
     done_total = sum(1 for t in current_tasks if t.get("completed"))
     st.progress(
         done_total / len(current_tasks),
@@ -240,12 +254,22 @@ def render_planner_page_zyh(
         suffix = f" · {' / '.join(tag_parts)}" if tag_parts else ""
         exp_label = f"{plan_date}{suffix}  ｜  {len(day_tasks)} 项 · 合计 {day_hours:g}h（已完成 {day_done}/{len(day_tasks)}）"
 
-        with st.expander(exp_label, icon=":material/event:", expanded=(is_today or is_overdue_day or g_idx < 2)):
+        with st.expander(exp_label, expanded=(is_today or is_overdue_day or g_idx < 2)):
             for idx, task in enumerate(day_tasks):
                 old_done = bool(task.get("completed", 0))
                 task_id = task.get("id")
                 node_id = task.get("node_id")
+                node_name = str(task.get("node_name", ""))
+                t_type = str(task.get("task_type", "learn"))
                 is_task_overdue = (not old_done) and (plan_date < today_iso)
+
+                clean_reason = format_plan_reason_zyh(str(task.get("reason", "")))
+                if {"review", "learn"} <= node_task_types.get(node_name, set()):
+                    if t_type == "review":
+                        clean_reason += " · 快速回顾已学要点（独立于后续系统新学）"
+                    elif t_type == "learn":
+                        clean_reason += " · 按前置依赖深入学习本节"
+
                 with st.container(border=True):
                     c_chk, c_main, c_meta = st.columns([0.45, 4.6, 1.5], vertical_alignment="center")
                     with c_chk:
@@ -263,12 +287,12 @@ def render_planner_page_zyh(
                             ):
                                 st.rerun()
                     with c_main:
-                        t_badge = format_task_badge_md_zyh(task.get("task_type", "learn"))
-                        name_txt = f"~~{task.get('node_name', '')}~~" if new_done else f"**{task.get('node_name', '')}**"
+                        t_badge = format_task_badge_md_zyh(t_type)
+                        name_txt = f"~~{node_name}~~" if new_done else f"**{node_name}**"
                         done_badge = " :green-badge[:material/check: 已完成]" if new_done else ""
                         overdue_badge = " :red-badge[:material/warning: 已逾期]" if is_task_overdue else ""
                         st.markdown(f"{name_txt}  {t_badge}{done_badge}{overdue_badge}")
-                        st.caption(f"排程依据：{task.get('reason', '常规拓扑排程')}")
+                        st.caption(f"排程依据：{clean_reason}")
                     with c_meta:
                         with st.container(horizontal=True, horizontal_alignment="right"):
                             st.badge(f"{task.get('allocated_hours', 1.0):g}h", icon=":material/schedule:", color="gray")

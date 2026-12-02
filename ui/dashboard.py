@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """
 学情总览看板页面（赵殷昊维护）。
-LN4 赛车遥测风暗黑看板：4 宫格真实 KPI 卡、按上次复习日对齐今日(D+0)保留率的 Apache ECharts 曲线与环形图、
-内嵌 10 天微缩衰减曲线与进度条的数据表，以及 M2 学情驱动智能推荐。
+包含：无误导箭头 KPI 卡、首屏「今日优先行动」主操作区、按上次复习日对齐今日(D+0)的
+区分色系 SM-2 遗忘曲线、防裁切掌握状态环形图、学情智能推荐与严谨 SM-2 参数明细表。
 所有自定义函数严格以 _zyh 结尾。
 """
 
@@ -20,27 +20,23 @@ from services.data_bridge import (
 from ui.styles import (
     format_node_status_zyh,
     format_source_badge_md_zyh,
+    format_tag_cn_zyh,
     render_page_header_zyh,
-    sanitize_badge_text_zyh,
     sanitize_resource_desc_zyh,
 )
 
 
 def build_retention_figure_zyh(nodes: list[dict[str, Any]]) -> dict[str, Any]:
-    """构建按距上次复习天数对齐今日(D+0)的未来 14 天 SM-2 记忆保留率预测曲线（Apache ECharts）。"""
-    active_nodes = [n for n in nodes if n.get("status") != "pending"]
+    """构建按距上次复习天数对齐今日(D+0)的未来 14 天 SM-2 记忆保留率预测曲线（每条线独立配色）。"""
+    active_nodes = [n for n in nodes if n.get("status") != "pending" and n.get("last_reviewed_at")]
     if not active_nodes:
         active_nodes = nodes[:2]
 
     days = [f"D+{d}" for d in range(15)]
     table_data: dict[str, list[Any]] = {"day": days}
     series: list[dict[str, Any]] = []
-    status_colors = {
-        "mastered": "#00F0B5",
-        "learning": "#D2FF00",
-        "weak": "#FF3B5C",
-        "pending": "#8F9389",
-    }
+    # 每条曲线使用独立高对比度色值，避免多个薄弱节点撞色难以分辨
+    line_palette = ["#D2FF00", "#FF3B5C", "#38BDF8", "#00F0B5", "#FF8A00"]
 
     for idx, node in enumerate(active_nodes[:5]):
         try:
@@ -56,7 +52,7 @@ def build_retention_figure_zyh(nodes: list[dict[str, Any]]) -> dict[str, Any]:
             )
             col_name = f"{node.get('name', f'节点{idx + 1}')}（{format_node_status_zyh(status)}）"
             table_data[col_name] = [pt["retention"] for pt in curve]
-            color = status_colors.get(status, "#D2FF00")
+            color = line_palette[idx % len(line_palette)]
 
             series_cfg: dict[str, Any] = {
                 "name": col_name,
@@ -65,14 +61,12 @@ def build_retention_figure_zyh(nodes: list[dict[str, Any]]) -> dict[str, Any]:
                 "symbolSize": 6,
                 "encode": {"x": "day", "y": col_name},
                 "lineStyle": {
-                    "width": 2.8,
+                    "width": 2.6,
                     "color": color,
                     "type": "dashed" if status == "weak" else "solid",
-                    "shadowBlur": 10,
-                    "shadowColor": "rgba(210, 255, 0, 0.28)" if color == "#D2FF00" else "rgba(0, 0, 0, 0.35)",
                 },
                 "itemStyle": {"color": color},
-                "areaStyle": {"opacity": 0.08},
+                "areaStyle": {"opacity": 0.06},
             }
             if idx == 0:
                 series_cfg["markLine"] = {
@@ -117,12 +111,12 @@ def build_retention_figure_zyh(nodes: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def build_mastery_figure_zyh(nodes: list[dict[str, Any]]) -> dict[str, Any]:
-    """构建霓虹高对比度掌握状态环形分布图（Apache ECharts Donut）。"""
+    """构建防边缘裁切的知识点掌握状态环形分布图（Apache ECharts Donut）。"""
     order = [
         ("mastered", "已掌握", "#00F0B5"),
         ("learning", "学习中", "#D2FF00"),
         ("weak", "薄弱待补", "#FF3B5C"),
-        ("pending", "未开始", "#4B4E47"),
+        ("pending", "未开始", "#5A5E54"),
     ]
     counts = {k: 0 for k, _, _ in order}
     for n in nodes:
@@ -140,16 +134,22 @@ def build_mastery_figure_zyh(nodes: list[dict[str, Any]]) -> dict[str, Any]:
     return {
         "backgroundColor": "transparent",
         "tooltip": {"trigger": "item", "formatter": "{b}: {c} 个 ({d}%)"},
-        "legend": {"bottom": 0, "icon": "rect", "textStyle": {"color": "#C5C8BF"}},
+        "legend": {"bottom": 0, "icon": "rect", "textStyle": {"color": "#C5C8BF", "fontSize": 12}},
         "series": [
             {
                 "name": "掌握状态",
                 "type": "pie",
-                "radius": ["52%", "76%"],
-                "center": ["50%", "44%"],
+                "radius": ["38%", "58%"],
+                "center": ["50%", "43%"],
                 "avoidLabelOverlap": True,
                 "itemStyle": {"borderRadius": 4, "borderColor": "#141513", "borderWidth": 3},
-                "label": {"show": True, "formatter": "{b}\n{c}个", "color": "#E5E7DF"},
+                "label": {
+                    "show": True,
+                    "formatter": "{b}\n{c}个",
+                    "color": "#E5E7DF",
+                    "fontSize": 12,
+                },
+                "labelLine": {"length": 8, "length2": 8},
                 "data": pie_data,
             }
         ],
@@ -157,7 +157,7 @@ def build_mastery_figure_zyh(nodes: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def build_quiz_trend_figure_zyh(quiz_history: list[dict[str, Any]]) -> dict[str, Any]:
-    """构建荧光青柠色系自测正确率遥测面积趋势图（Apache ECharts）。"""
+    """构建自测正确率变化趋势图（Apache ECharts）。"""
     ordered = list(reversed(quiz_history[:12]))
     weak_pct = int(QUIZ_WEAK_THRESHOLD * 100)
     df = pd.DataFrame(
@@ -194,10 +194,10 @@ def build_quiz_trend_figure_zyh(quiz_history: list[dict[str, Any]]) -> dict[str,
                 "symbolSize": 7,
                 "encode": {"x": "attempt", "y": "正确率"},
                 "lineStyle": {
-                    "width": 2.8,
+                    "width": 2.6,
                     "color": "#D2FF00",
-                    "shadowBlur": 12,
-                    "shadowColor": "rgba(210, 255, 0, 0.35)",
+                    "shadowBlur": 10,
+                    "shadowColor": "rgba(210, 255, 0, 0.3)",
                 },
                 "itemStyle": {"color": "#D2FF00"},
                 "areaStyle": {"color": "#D2FF00", "opacity": 0.12},
@@ -220,19 +220,19 @@ def render_dashboard_page_zyh(
     quiz_history: list[dict[str, Any]],
     db_connected: bool = False,
 ) -> None:
-    """渲染 LN4 暗黑高能风格学情总览看板页面。"""
+    """渲染简洁直观的学情总览看板页面。"""
     badges = (
         [
-            ("SQLITE LIVE", ":material/database:", "green"),
-            ("SM-2 ENGINE", ":material/show_chart:", "blue"),
-            ("M2 RECOMMENDER", ":material/auto_awesome:", "violet"),
+            ("数据实时同步", ":material/database:", "green"),
+            ("SM-2 遗忘曲线", ":material/show_chart:", "blue"),
+            ("学情智能推荐", ":material/auto_awesome:", "violet"),
         ]
         if db_connected
-        else [("OFFLINE MOCK", ":material/cloud_off:", "orange")]
+        else [("离线演示模式", ":material/cloud_off:", "orange")]
     )
     render_page_header_zyh(
         title=f"学情总览看板 · {subject}",
-        subtitle="实时遥测工科知识前置依赖、SM-2 记忆衰减轨迹与动态复习负荷",
+        subtitle="一眼掌握知识进度、遗忘预警与今日最优先的学习行动",
         icon=":material/dashboard:",
         badges=badges,
     )
@@ -244,17 +244,12 @@ def render_dashboard_page_zyh(
     done_tasks = sum(1 for t in tasks if t.get("completed"))
     pending_tasks = len(tasks) - done_tasks
 
-    # 严格按近 10 次测验计算均值，与标签表述完全一致
     recent_quizzes = quiz_history[:10]
     avg_score = (
         int(round(sum(float(q.get("score_rate", 0)) for q in recent_quizzes) / len(recent_quizzes) * 100))
         if recent_quizzes
         else 0
     )
-
-    mastery_spark = [int(float(n.get("last_score", 0)) * 100) for n in nodes] if len(nodes) >= 2 else None
-    due_spark = [float(d.get("current_retention", 0)) for d in due_nodes] if len(due_nodes) >= 2 else None
-    task_spark = [float(t.get("allocated_hours", 1.0)) for t in tasks[:10]] if len(tasks) >= 2 else None
     quiz_spark = (
         [int(float(q.get("score_rate", 0)) * 100) for q in reversed(recent_quizzes)]
         if len(recent_quizzes) >= 2
@@ -265,38 +260,39 @@ def render_dashboard_page_zyh(
         st.metric(
             "知识掌握进度",
             f"{int(mastered_cnt / total * 100) if total else 0}%",
-            delta=f"{mastered_cnt}/{total} 已掌握",
+            delta=f"已掌握 {mastered_cnt} / {total} 个",
+            delta_color="off",
+            delta_arrow="off",
             icon=":material/verified:",
             border=True,
             height="stretch",
-            chart_data=mastery_spark,
-            chart_type="bar",
         )
         st.metric(
-            "高危 / 到期复习",
+            "待复习 / 预警节点",
             f"{len(due_nodes)} 个",
-            delta=f"薄弱 {weak_cnt} 个" if weak_cnt else "状态稳定",
-            delta_color="inverse" if weak_cnt else "normal",
+            delta=f"含薄弱 {weak_cnt} 个" if weak_cnt else "暂无薄弱项",
+            delta_color="inverse" if weak_cnt else "off",
+            delta_arrow="off",
             icon=":material/notifications_active:",
             border=True,
             height="stretch",
-            chart_data=due_spark,
-            chart_type="line",
         )
         st.metric(
-            "待执行日程任务",
+            "待完成日程任务",
             f"{pending_tasks} 项",
             delta=f"已完成 {done_tasks} 项",
+            delta_color="off",
+            delta_arrow="off",
             icon=":material/task_alt:",
             border=True,
             height="stretch",
-            chart_data=task_spark,
-            chart_type="bar",
         )
         st.metric(
             "近 10 次平均正确率",
             f"{avg_score}%" if recent_quizzes else "暂无",
             delta=f"近 {len(recent_quizzes)} 次 / 共 {len(quiz_history)} 次",
+            delta_color="off",
+            delta_arrow="off",
             icon=":material/insights:",
             border=True,
             height="stretch",
@@ -304,24 +300,53 @@ def render_dashboard_page_zyh(
             chart_type="area",
         )
 
-    if due_nodes:
-        due_desc = " ｜ ".join(
-            f"**{d.get('name', '')}**（今日保留率 {d.get('current_retention', 0)}%）"
-            for d in due_nodes[:4]
-        )
-        st.warning(
-            f"{due_desc} —— 动态规划器将自动优先保障这些节点的复习学时。",
-            title="高危遗忘 / 到期复习提醒",
-            icon=":material/warning:",
-        )
+    # 首屏「今日优先行动」主操作卡，给出清晰下一步入口
+    urgent_node = due_nodes[0] if due_nodes else next((n for n in nodes if n.get("status") != "mastered"), None)
+    with st.container(border=True):
+        act_info, act_btn1, act_btn2 = st.columns([3.0, 1.5, 1.3], vertical_alignment="center")
+        with act_info:
+            if due_nodes:
+                due_summary = "、".join(
+                    f"**{d.get('name', '')}**（保留率 {d.get('current_retention', 0)}%）"
+                    for d in due_nodes[:3]
+                )
+                st.markdown(f":orange-badge[:material/priority_high: 今日优先建议]  建议先复习巩固：{due_summary}")
+            elif urgent_node:
+                st.markdown(
+                    f":green-badge[:material/play_arrow: 下一学习目标]  当前记忆状态良好，建议继续推进 **{urgent_node.get('name', '')}**"
+                )
+            else:
+                st.markdown(":green-badge[:material/emoji_events: 全部达成]  本学科全部知识点已掌握，可前往规划器开启新学科！")
+        with act_btn1:
+            if urgent_node:
+                target_name = str(urgent_node.get("name", ""))
+                if st.button(
+                    f"立即刷题：{target_name[:8]}",
+                    icon=":material/quiz:",
+                    type="primary",
+                    width="stretch",
+                    key=f"dash_cta_quiz_{subject}",
+                ):
+                    st.session_state["pending_quiz_node"] = target_name
+                    st.session_state["pending_switch_page"] = "AI 刷题与错题本"
+                    st.rerun()
+        with act_btn2:
+            if st.button(
+                "查看今日日程",
+                icon=":material/calendar_month:",
+                width="stretch",
+                key=f"dash_cta_plan_{subject}",
+            ):
+                st.session_state["pending_switch_page"] = "动态学习规划"
+                st.rerun()
 
     st.space("small")
     col_left, col_right = st.columns([3, 2], gap="medium")
     with col_left:
         with st.container(border=True):
-            st.markdown("##### :material/show_chart: 未来 14 天记忆保留率遥测曲线（SM-2）")
+            st.markdown("##### :material/show_chart: 未来 14 天记忆保留率预测（SM-2）")
             st.caption(
-                f"今日(D+0)已按距上次复习天数折算当前保留率，与上方预警完全一致；低于 {RETENTION_ALERT_THRESHOLD}% 警戒线自动优先复习"
+                f"今日(D+0)已按距上次复习天数折算当前保留率；虚线为薄弱项，跌破 {RETENTION_ALERT_THRESHOLD}% 自动优先复习"
             )
             st.echarts_chart(
                 build_retention_figure_zyh(nodes),
@@ -340,8 +365,8 @@ def render_dashboard_page_zyh(
 
     if quiz_history:
         with st.container(border=True):
-            st.markdown("##### :material/trending_up: 近期自测正确率遥测趋势")
-            st.caption(f"低于 {int(QUIZ_WEAK_THRESHOLD * 100)}% 阈值将触发间隔重置与次日卡壳补弱重排")
+            st.markdown("##### :material/trending_up: 近期自测正确率走势")
+            st.caption(f"正确率低于 {int(QUIZ_WEAK_THRESHOLD * 100)}% 将自动重置复习间隔并插入次日补弱任务")
             st.echarts_chart(
                 build_quiz_trend_figure_zyh(quiz_history),
                 height=260,
@@ -349,7 +374,7 @@ def render_dashboard_page_zyh(
             )
 
     with st.container(border=True):
-        st.markdown("##### :material/auto_awesome: 学情驱动智能资源推荐（M2）")
+        st.markdown("##### :material/auto_awesome: 个性化学习资源推荐")
         if nodes and db_connected:
             default_idx = next((i for i, n in enumerate(nodes) if n.get("status") == "weak"), 0)
             node_labels = [
@@ -359,7 +384,7 @@ def render_dashboard_page_zyh(
             sel_col, badge_col = st.columns([3, 2], vertical_alignment="bottom")
             with sel_col:
                 chosen_label = st.selectbox(
-                    "选择知识点查看个性化推荐策略（切换薄弱与已掌握节点对比）",
+                    "选择知识点查看对应推荐资源",
                     node_labels,
                     index=default_idx,
                     key=f"dash_rec_node_{subject}",
@@ -384,14 +409,14 @@ def render_dashboard_page_zyh(
                         with st.container(border=True):
                             st.markdown(f"**{item.get('title', '')}**")
                             tags_md = " ".join(
-                                f":gray-badge[{sanitize_badge_text_zyh(t)}]"
+                                f":gray-badge[{format_tag_cn_zyh(t)}]"
                                 for t in (item.get("tags") or [])[:3]
                             )
                             st.markdown(
                                 f"{format_source_badge_md_zyh(item.get('source', ''))} "
                                 f":yellow-badge[质量分 {item.get('quality_score', 0)}] {tags_md}"
                             )
-                            st.caption(sanitize_resource_desc_zyh(str(item.get("description", "")), max_len=120))
+                            st.caption(sanitize_resource_desc_zyh(str(item.get("description", "")), max_len=100))
                             url = str(item.get("url", ""))
                             if url.startswith(("http://", "https://")):
                                 st.link_button(
@@ -401,41 +426,50 @@ def render_dashboard_page_zyh(
                                     width="content",
                                 )
             else:
-                st.caption("该学科暂无可推荐资源，可前往「多源资源库」检索 GitHub 后点击「归入当前学科」。")
+                st.caption("该学科暂无可推荐资源，可前往「多源资源库」检索 GitHub 或导入学习资料。")
         else:
-            st.caption("连接真实数据库后将在此展示基于节点掌握度的个性化推荐资源。")
+            st.caption("连接本地数据库后将根据节点掌握度自动匹配入门或实战资源。")
 
     with st.container(border=True):
-        st.markdown("##### :material/account_tree: 知识点前置图谱与 SM-2 参数明细")
+        st.markdown("##### :material/account_tree: 知识点前置图谱与复习参数")
+        st.caption("未开始学习的节点暂不计算记忆衰减曲线；完成首次自测后自动生成 SM-2 复习周期")
         if nodes:
             rows = []
             for n in nodes:
                 prereq = "、".join(n.get("prerequisites") or []) or "起始节点"
+                status = str(n.get("status", "pending"))
                 ef_val = float(n.get("ef", 2.5))
                 iv_val = int(n.get("interval_days", 1))
                 last_rev = str(n.get("last_reviewed_at") or "")
-                mini_curve = [
-                    pt["retention"]
-                    for pt in load_retention_curve_zyh(
-                        ef_val, iv_val, days_ahead=10, last_reviewed_at=last_rev
-                    )
-                ]
+                is_started = status != "pending" and bool(last_rev)
+                if is_started:
+                    mini_curve = [
+                        pt["retention"]
+                        for pt in load_retention_curve_zyh(
+                            ef_val, iv_val, days_ahead=10, last_reviewed_at=last_rev
+                        )
+                    ]
+                    today_ret: float | None = mini_curve[0] if mini_curve else None
+                else:
+                    mini_curve = []
+                    today_ret = None
                 rows.append(
                     {
                         "知识点": n.get("name", ""),
                         "前置依赖": prereq,
-                        "状态": [format_node_status_zyh(n.get("status", ""))],
-                        "今日保留率": mini_curve[0] if mini_curve else 100.0,
-                        "掌握正确率": int(round(float(n.get("last_score", 0)) * 100)),
-                        "10天衰减预览": mini_curve,
-                        "熟练度(EF)": round(ef_val, 2),
-                        "间隔(天)": iv_val,
+                        "状态": [format_node_status_zyh(status)],
+                        "今日保留率": f"{today_ret:.1f}%" if today_ret is not None else "-",
+                        "上次正确率": int(round(float(n.get("last_score", 0)) * 100)) if is_started else None,
+                        "10天衰减": mini_curve,
+                        "EF": round(ef_val, 2),
+                        "间隔(天)": f"{iv_val}天" if is_started else "-",
                         "下次复习日": n.get("next_review_date") or "-",
                     }
                 )
             st.dataframe(
                 pd.DataFrame(rows),
                 hide_index=True,
+                width="stretch",
                 alt=f"{subject}知识点前置依赖与SM-2参数明细表",
                 column_config={
                     "状态": st.column_config.MultiselectColumn(
@@ -443,19 +477,18 @@ def render_dashboard_page_zyh(
                         options=["已掌握", "学习中", "薄弱待补", "未开始"],
                         color=["#00F0B5", "#D2FF00", "#FF3B5C", "#8F9389"],
                     ),
-                    "今日保留率": st.column_config.NumberColumn("今日保留率", format="%.1f%%"),
-                    "掌握正确率": st.column_config.ProgressColumn(
+                    "上次正确率": st.column_config.ProgressColumn(
                         "上次正确率",
                         min_value=0,
                         max_value=100,
                         format="%d%%",
                     ),
-                    "10天衰减预览": st.column_config.LineChartColumn(
-                        "未来10天衰减",
+                    "10天衰减": st.column_config.LineChartColumn(
+                        "未来10天",
                         y_min=0,
                         y_max=100,
                     ),
-                    "熟练度(EF)": st.column_config.NumberColumn("EF", format="%.2f"),
+                    "EF": st.column_config.NumberColumn("EF", format="%.2f"),
                 },
             )
         else:

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 工科多源学习资源与动态规划助手 —— Streamlit 主入口（赵殷昊维护）。
-采用 LN4 碳纤维暗黑 × 荧光青柠高定视觉体系，全链路接通李政 M1~M3 后端。
+采用 LN4 碳纤维暗黑 × 荧光青柠视觉体系，支持跨页快捷跳转与新学科自动切换。
 """
 
 import streamlit as st
@@ -21,20 +21,33 @@ from ui.quiz_view import render_quiz_page_zyh
 from ui.resources_view import render_resources_page_zyh
 from ui.styles import inject_custom_css_zyh, render_sidebar_brand_zyh
 
+NAV_PAGES = [
+    "学情总览看板",
+    "多源资源库",
+    "动态学习规划",
+    "AI 刷题与错题本",
+    "报告导出与设置",
+]
+
 
 def init_session_state_zyh() -> tuple[list[str], bool]:
-    """初始化后端数据库、学科列表、默认每日学时及新学科自动切换状态。"""
+    """初始化后端数据库、学科列表、默认学时以及跨页/跨学科快捷跳转状态。"""
     ensure_backend_db_zyh()
     subjects, db_connected = load_subjects_zyh()
     if "daily_hours" not in st.session_state:
         st.session_state["daily_hours"] = 2.0
 
-    # 新建学科后自动切换至目标学科；若当前学科已被删除则安全回落到首个学科
-    pending = st.session_state.pop("pending_switch_subject", None)
-    if pending and pending in subjects:
-        st.session_state["sidebar_subject"] = pending
+    # 处理新学科自动切换或删除后回落
+    pending_subj = st.session_state.pop("pending_switch_subject", None)
+    if pending_subj and pending_subj in subjects:
+        st.session_state["sidebar_subject"] = pending_subj
     elif st.session_state.get("sidebar_subject") not in subjects and subjects:
         st.session_state["sidebar_subject"] = subjects[0]
+
+    # 处理看板/错题本触发的跨页快捷跳转
+    pending_page = st.session_state.pop("pending_switch_page", None)
+    if pending_page and pending_page in NAV_PAGES:
+        st.session_state["sidebar_page"] = pending_page
 
     return subjects, db_connected
 
@@ -52,7 +65,7 @@ def format_nav_label_zyh(page_key: str) -> str:
 
 
 def render_sidebar_zyh(subjects: list[str], db_connected: bool) -> tuple[str, str]:
-    """渲染暗黑赛号遥测风侧边栏并返回当前选择的学科与页面名称。"""
+    """渲染侧边栏学科切换、功能导航与简洁运行状态栏。"""
     with st.sidebar:
         render_sidebar_brand_zyh()
 
@@ -62,16 +75,9 @@ def render_sidebar_zyh(subjects: list[str], db_connected: bool) -> tuple[str, st
             key="sidebar_subject",
         )
 
-        pages = [
-            "学情总览看板",
-            "多源资源库",
-            "动态学习规划",
-            "AI 刷题与错题本",
-            "报告导出与设置",
-        ]
         page = st.radio(
             "功能模块",
-            pages,
+            NAV_PAGES,
             format_func=format_nav_label_zyh,
             key="sidebar_page",
         )
@@ -81,18 +87,18 @@ def render_sidebar_zyh(subjects: list[str], db_connected: bool) -> tuple[str, st
         all_ready = db_connected and all(backend_map.values())
         with st.container(border=True):
             if all_ready:
-                st.badge("M1~M3 全链路在线", icon=":material/bolt:", color="green")
+                st.badge("本地数据已就绪", icon=":material/check_circle:", color="green")
             elif db_connected:
-                st.badge("SQLite 已连接", icon=":material/database:", color="blue")
+                st.badge("数据库已连接", icon=":material/database:", color="blue")
             else:
-                st.badge("离线 Mock 兜底", icon=":material/cloud_off:", color="orange")
-            st.caption("TEAM // 赵殷昊 (_zyh) · 李政 (_lz)")
-            st.caption("ENGINE // SQLite · SM-2 · ECharts")
+                st.badge("离线演示模式", icon=":material/cloud_off:", color="orange")
+            st.caption("遗忘曲线 · 动态排程 · AI 助学")
+            st.caption("v1.0 · 赵殷昊 / 李政")
     return subject, page
 
 
 def main_zyh() -> None:
-    """应用主入口函数：配置页面、注入高定视觉并实时路由至对应视图。"""
+    """应用主入口函数：配置页面、注入视觉样式并路由至对应功能页面。"""
     st.set_page_config(
         page_title="CS-Planner · 工科动态学习规划引擎",
         page_icon=":material/bolt:",

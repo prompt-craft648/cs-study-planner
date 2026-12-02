@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """
 多源资源库页面（赵殷昊维护）。
-支持当前学科 / 全部资源库切换、GitHub 跨学科资源一键归入当前学科以联动 M2 智能推荐、
-全中文筛选枚举、状态与笔记持久化、资源删除、本地笔记导入与 AI 中文导读。
+提供无截断三列下拉筛选、两行式宽松卡片操作区（完整笔记框 + 清晰按钮）、
+内置说明与用户笔记分离、搜索结果相关性优先排序、英文标签中文化、跨学科一键归类与 AI 导读。
 所有自定义函数严格以 _zyh 结尾。
 """
 
@@ -24,10 +24,31 @@ from ui.styles import (
     format_resource_status_cn_zyh,
     format_source_badge_md_zyh,
     format_source_cn_zyh,
+    format_tag_cn_zyh,
+    is_seed_disclaimer_note_zyh,
     render_page_header_zyh,
     sanitize_badge_text_zyh,
     sanitize_resource_desc_zyh,
 )
+
+
+def sort_search_results_by_relevance_zyh(
+    items: list[dict[str, Any]], keyword: str
+) -> list[dict[str, Any]]:
+    """搜索结果优先展示标题/简介直接命中关键词的资源，再按质量分降序排列，避免偏题高星库霸榜。"""
+    terms = [t for t in keyword.strip().lower().split() if t]
+    if not terms:
+        return items
+
+    def relevance_key_zyh(row: dict[str, Any]) -> tuple[int, int, float]:
+        """计算单条资源的标题命中、正文命中与质量分三级排序键。"""
+        title_l = str(row.get("title", "")).lower()
+        body_l = f"{row.get('description', '')} {' '.join(row.get('tags') or [])}".lower()
+        title_hit = int(all(t in title_l for t in terms))
+        body_hit = int(all(t in (title_l + " " + body_l) for t in terms))
+        return (title_hit, body_hit, float(row.get("quality_score", 0) or 0))
+
+    return sorted(items, key=relevance_key_zyh, reverse=True)
 
 
 def render_resources_page_zyh(
@@ -36,11 +57,11 @@ def render_resources_page_zyh(
     """渲染多源计算机学习资源检索、归类管理、删除、本地导入与 AI 导读页面。"""
     render_page_header_zyh(
         title=f"多源学习资源库 · {subject}",
-        subtitle="支持任意计算机关键词 GitHub 实时抓取、一键归入当前学科联动推荐、断网缓存与 AI 中文导读",
+        subtitle="支持任意技术关键词聚合检索、一键归入学科、学习笔记管理与 AI 中文导读",
         icon=":material/explore:",
         badges=[
-            ("GitHub API + 缓存兜底", ":material/hub:", "violet"),
-            ("笔记与归类实时持久化" if db_connected else "Mock 模式", ":material/bookmark:", "green" if db_connected else "orange"),
+            ("GitHub 实时 + 缓存", ":material/hub:", "violet"),
+            ("笔记实时保存" if db_connected else "离线演示", ":material/bookmark:", "green" if db_connected else "orange"),
         ],
     )
 
@@ -59,9 +80,9 @@ def render_resources_page_zyh(
                 ["beginner", "intermediate", "advanced"],
                 format_func=format_difficulty_cn_zyh,
             )
-            r_tags = st.text_input("标签（逗号分隔）", value="tutorial, 笔记")
+            r_tags = st.text_input("标签（逗号分隔）", value="教程, 笔记")
             r_desc = st.text_area("资源简介或笔记正文", height=80)
-            uploaded_md = st.file_uploader("可选：上传本地 .md / .txt 笔记文件", type=["md", "txt"])
+            uploaded_md = st.file_uploader("可选：导入本地 Markdown / 文本笔记（.md / .txt）", type=["md", "txt"])
             submitted_add = st.form_submit_button("保存到本地资源库", icon=":material/save:", type="primary")
 
         if submitted_add:
@@ -76,7 +97,7 @@ def render_resources_page_zyh(
                         file_text = ""
                 final_desc = (r_desc.strip() + ("\n" + file_text if file_text else "")).strip()
                 final_url = r_url.strip() or f"local://notes/{subject}/{r_title.strip()}"
-                tag_list = [t.strip() for t in r_tags.replace("，", ",").split(",") if t.strip()] or ["local_note"]
+                tag_list = [t.strip() for t in r_tags.replace("，", ",").split(",") if t.strip()] or ["笔记"]
                 new_item = {
                     "title": r_title.strip(),
                     "url": final_url,
@@ -87,21 +108,20 @@ def render_resources_page_zyh(
                     "language": "中文",
                     "difficulty": r_diff,
                     "tags": tag_list,
-                    # 本地自建笔记采用合理初始分 75.0，避免盲目压过万星开源高分项目
                     "quality_score": 75.0,
                     "status": "todo",
                     "notes": "",
                     "updated_at": date.today().isoformat(),
                 }
                 if add_local_resource_zyh(new_item) > 0:
-                    st.toast(f"已成功保存【{r_title.strip()}】到 SQLite 资源库！", icon=":material/check_circle:")
+                    st.toast(f"已成功保存【{r_title.strip()}】到资源库！", icon=":material/check_circle:")
                     st.rerun()
                 else:
                     st.error("保存失败，请检查输入格式或数据库连接。", icon=":material/error:")
 
-    # 搜索栏 + 范围与中文化枚举筛选卡片
+    # 搜索栏 + 下拉三联筛选（任意屏幕宽度下均不截断）
     with st.container(border=True):
-        s_col, b_col = st.columns([4.5, 1.3], vertical_alignment="bottom")
+        s_col, b_col = st.columns([4.4, 1.4], vertical_alignment="bottom")
         with s_col:
             kw = st.text_input(
                 "搜索任意计算机技术关键词",
@@ -116,41 +136,35 @@ def render_resources_page_zyh(
                 width="stretch",
             )
 
-        f0, f1, f2 = st.columns([1.3, 1.8, 1.8], vertical_alignment="center")
+        f0, f1, f2 = st.columns(3, gap="medium")
         with f0:
-            scope_filter = st.segmented_control(
+            scope_filter = st.selectbox(
                 "浏览范围",
                 options=["当前学科", "全部资源库"],
-                default="当前学科",
-                required=True,
                 key="res_scope_filter",
             )
         with f1:
-            source_filter = st.segmented_control(
+            source_filter = st.selectbox(
                 "来源筛选",
                 options=["全部", "github", "curated", "local_note"],
-                default="全部",
                 format_func=format_source_cn_zyh,
-                required=True,
                 key="res_src_filter",
             )
         with f2:
-            status_filter = st.segmented_control(
+            status_filter = st.selectbox(
                 "学习状态",
                 options=["全部", "todo", "learning", "done"],
-                default="全部",
                 format_func=format_resource_status_cn_zyh,
-                required=True,
                 key="res_st_filter",
             )
 
     base_items = load_resources_zyh(subject="") if scope_filter == "全部资源库" else resources
     active_items = base_items
     mode_msg = (
-        f"当前浏览{'全部学科与历史 GitHub 缓存' if scope_filter == '全部资源库' else f'《{subject}》专属'}资源；"
-        "输入任意关键词点击「聚合搜索」可实时抓取 GitHub。"
+        f"当前浏览{'全部学科与历史缓存' if scope_filter == '全部资源库' else f'《{subject}》专属'}资源；"
+        "输入关键词点击「聚合搜索」可实时抓取 GitHub。"
         if db_connected
-        else "当前处于离线模拟模式。"
+        else "当前处于离线演示模式。"
     )
     src_mode_tag = "cache"
 
@@ -198,14 +212,17 @@ def render_resources_page_zyh(
                 continue
         shown.append(r)
 
+    if kw_clean:
+        shown = sort_search_results_by_relevance_zyh(shown, kw_clean)
+
     with st.container(horizontal=True, vertical_alignment="center"):
         mode_color = "green" if src_mode_tag == "live" else "blue"
         st.badge(
-            "GitHub 实时" if src_mode_tag == "live" else "本地 SQLite 缓存",
+            "GitHub 实时" if src_mode_tag == "live" else "本地缓存库",
             icon=":material/bolt:" if src_mode_tag == "live" else ":material/inventory_2:",
             color=mode_color,
         )
-        st.caption(f"{mode_msg} · 共匹配 **{len(shown)}** 条（按综合质量分降序）")
+        st.caption(f"{mode_msg} · 共匹配 **{len(shown)}** 条（按相关度与质量分排序）")
 
     if not shown:
         st.warning("当前筛选条件下暂无匹配资源，可切换「全部资源库」或清空筛选条件重试。", icon=":material/search_off:")
@@ -218,6 +235,10 @@ def render_resources_page_zyh(
         res_id = item.get("id")
         res_key = str(res_id or item.get("url") or idx)
         item_subj = str(item.get("subject") or "")
+        raw_note = str(item.get("notes") or "")
+        is_disclaimer = is_seed_disclaimer_note_zyh(raw_note)
+        editable_note_val = "" if is_disclaimer else raw_note
+
         with st.container(border=True):
             top_l, top_r = st.columns([4.1, 1.5], vertical_alignment="top")
             with top_l:
@@ -226,7 +247,7 @@ def render_resources_page_zyh(
                 stars_badge = f" :orange-badge[:material/star: {stars_val:,}]" if stars_val > 0 else ""
                 subj_badge = f" :gray-badge[归属: {sanitize_badge_text_zyh(item_subj)}]" if item_subj else ""
                 tags_md = " ".join(
-                    f":gray-badge[{sanitize_badge_text_zyh(t)}]"
+                    f":gray-badge[{format_tag_cn_zyh(t)}]"
                     for t in (item.get("tags") or [])[:4]
                 )
                 diff_cn = format_difficulty_cn_zyh(str(item.get("difficulty", "beginner")))
@@ -237,8 +258,9 @@ def render_resources_page_zyh(
                     f":violet-badge[质量分 {item.get('quality_score', 0)}]"
                     f"{subj_badge} {tags_md}"
                 )
-                clean_desc = sanitize_resource_desc_zyh(str(item.get("description", "")))
-                st.caption(clean_desc)
+                st.caption(sanitize_resource_desc_zyh(str(item.get("description", ""))))
+                if is_disclaimer:
+                    st.caption("提示：精选静态导航资源，评分与星标为预置参考值。")
             with top_r:
                 status_opts = ["todo", "learning", "done"]
                 cur_status = item.get("status", "todo")
@@ -255,7 +277,6 @@ def render_resources_page_zyh(
                 if url.startswith(("http://", "https://")):
                     st.link_button("打开链接", url, icon=":material/open_in_new:", width="stretch")
 
-                # 跨学科 GitHub 资源一键归入当前学科，打通 M2 推荐闭环
                 if db_connected and isinstance(res_id, int) and item_subj != subject:
                     if st.button(
                         f"归入《{subject}》",
@@ -265,20 +286,21 @@ def render_resources_page_zyh(
                     ):
                         if assign_resource_subject_zyh(res_id, subject):
                             st.session_state.pop("last_search_pack", None)
-                            st.toast(f"已归入《{subject}》，现已纳入看板 M2 智能推荐！", icon=":material/check_circle:")
+                            st.toast(f"已归入《{subject}》，现已纳入看板智能推荐！", icon=":material/check_circle:")
                             st.rerun()
 
-            note_col, save_col, ai_col, del_col = st.columns([3.0, 1.35, 1.25, 0.7], vertical_alignment="bottom")
-            with note_col:
-                new_note = st.text_input(
-                    "学习笔记",
-                    value=item.get("notes", ""),
-                    key=f"res_note_{subject}_{res_key}_{idx}",
-                    label_visibility="collapsed",
-                    placeholder="记录本资料的学习重点、实验心得或卡壳备注...",
-                )
-                item["notes"] = new_note
-            with save_col:
+            # 两行式宽松操作区：第一行完整笔记输入框，第二行清晰不截断的操作按钮
+            new_note = st.text_input(
+                "学习笔记",
+                value=editable_note_val,
+                key=f"res_note_{subject}_{res_key}_{idx}",
+                label_visibility="collapsed",
+                placeholder="记录本资料的学习重点、实验心得或卡壳备注...",
+            )
+            item["notes"] = new_note
+
+            btn_save, btn_ai, btn_del = st.columns([1.6, 1.5, 1.1], gap="small")
+            with btn_save:
                 if st.button(
                     "保存状态与笔记",
                     icon=":material/save:",
@@ -286,10 +308,10 @@ def render_resources_page_zyh(
                     width="stretch",
                 ):
                     if db_connected and isinstance(res_id, int) and persist_resource_note_zyh(res_id, new_status, new_note):
-                        st.toast("状态与笔记已保存至 SQLite！", icon=":material/check_circle:")
+                        st.toast("状态与笔记已保存！", icon=":material/check_circle:")
                     else:
                         st.toast("当前为临时或模拟资源，未写入数据库。", icon=":material/info:")
-            with ai_col:
+            with btn_ai:
                 if st.button(
                     "AI 中文导读",
                     icon=":material/auto_awesome:",
@@ -304,9 +326,9 @@ def render_resources_page_zyh(
                             model=st.session_state.get("ai_model", ""),
                         )
                         st.session_state["readme_guides"][res_key] = guide_res
-            with del_col:
+            with btn_del:
                 if db_connected and isinstance(res_id, int):
-                    with st.popover("删", icon=":material/delete:", help="删除该资源", width="stretch"):
+                    with st.popover("删除资源", icon=":material/delete:", width="stretch"):
                         st.caption("确认从本地资源库删除该条记录？")
                         if st.button(
                             "确认删除",
@@ -321,7 +343,7 @@ def render_resources_page_zyh(
 
             if res_key in st.session_state["readme_guides"]:
                 g_pack = st.session_state["readme_guides"][res_key]
-                mode_badge = "AI 实时生成" if g_pack.get("mode") == "ai" else "离线结构化兜底"
+                mode_badge = "AI 实时生成" if g_pack.get("mode") == "ai" else "离线结构化导读"
                 with st.expander(f"中文导读（{mode_badge}）", icon=":material/menu_book:", expanded=True):
                     st.markdown(g_pack.get("guide_md", ""))
                     if g_pack.get("message"):

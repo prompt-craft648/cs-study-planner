@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """
 AI 刷题与错题本页面（赵殷昊维护）。
-提供真实 21 节点工科专业题库 + AI 动态命题、无默认预选选项防作弊校验、
-结果持久化防刷新丢失、SM-2 前后对比指标卡、自动触发 M3 动态重排与错题本复盘。
+支持从首页或错题本直达指定知识点自测、无默认选项防误交、交卷结果防刷新丢失、
+历史记录按知识点与错题筛选、简洁中文时间格式与两行清晰错题对照。
 所有自定义函数严格以 _zyh 结尾。
 """
 
@@ -18,11 +18,16 @@ from services.data_bridge import (
     trigger_dynamic_replan_zyh,
 )
 from services.mock_provider import get_mock_sample_questions_zyh
-from ui.styles import format_node_status_zyh, render_page_header_zyh
+from ui.styles import (
+    format_datetime_cn_zyh,
+    format_node_status_zyh,
+    format_plan_reason_zyh,
+    render_page_header_zyh,
+)
 
 
 def render_quiz_result_panel_zyh(result_pack: dict[str, Any]) -> None:
-    """渲染持久化的单次交卷成绩、SM-2 参数前后对比、重排摘要与逐题解析。"""
+    """渲染持久化的单次交卷成绩、复习周期变化、重排摘要与逐题解析。"""
     correct = int(result_pack.get("correct", 0))
     total = int(result_pack.get("total", 0))
     rate = float(result_pack.get("rate", 0.0))
@@ -39,17 +44,19 @@ def render_quiz_result_panel_zyh(result_pack: dict[str, Any]) -> None:
     )
     if after:
         if after.get("status") == "weak":
-            st.error(hint, title="M3 SM-2 真实反馈", icon=":material/warning:")
+            st.error(hint, title="复习计划已更新", icon=":material/warning:")
         elif after.get("status") == "mastered":
-            st.success(hint, title="M3 SM-2 真实反馈", icon=":material/emoji_events:")
+            st.success(hint, title="复习计划已更新", icon=":material/emoji_events:")
         else:
-            st.info(hint, title="M3 SM-2 真实反馈", icon=":material/update:")
+            st.info(hint, title="复习计划已更新", icon=":material/update:")
 
         with st.grid(4, gap="small"):
             st.metric(
                 "掌握状态",
                 format_node_status_zyh(after.get("status", "")),
                 delta=f"原：{format_node_status_zyh(before.get('status', ''))}",
+                delta_color="off",
+                delta_arrow="off",
                 border=True,
                 height="stretch",
             )
@@ -64,19 +71,27 @@ def render_quiz_result_panel_zyh(result_pack: dict[str, Any]) -> None:
                 "复习间隔",
                 f"{after.get('interval_days', 1)} 天",
                 delta=f"原：{before.get('interval_days', 1)} 天",
+                delta_color="off",
+                delta_arrow="off",
                 border=True,
                 height="stretch",
             )
             st.metric(
                 "下次复习日",
                 str(after.get("next_review_date", "-")),
-                delta="已同步写库",
+                delta="已同步保存",
+                delta_color="off",
+                delta_arrow="off",
                 border=True,
                 height="stretch",
             )
 
         if replan_adjs:
-            st.info(" ｜ ".join(replan_adjs), title="已自动联动重排学习日程", icon=":material/auto_fix_high:")
+            st.info(
+                " ｜ ".join(format_plan_reason_zyh(a) for a in replan_adjs),
+                title="已自动重排后续学习日程",
+                icon=":material/auto_fix_high:",
+            )
     elif hint:
         st.caption(hint)
 
@@ -95,18 +110,27 @@ def render_quiz_page_zyh(
     quiz_history: list[dict[str, Any]],
     db_connected: bool = False,
 ) -> None:
-    """渲染知识点在线自测、AI 动态命题、SM-2 真实反馈联动与错题本页面。"""
+    """渲染知识点在线自测、AI 动态命题、SM-2 复习联动与可筛选错题本页面。"""
+    node_count = len(nodes)
     render_page_header_zyh(
         title=f"AI 刷题与错题本 · {subject}",
-        subtitle="内置 21 节点工科专业题库 + AI 实时命题，提交后自动更新 SM-2 记忆曲线并重排学习日程",
+        subtitle=f"当前学科共 {node_count} 个知识点，均配套精选专业题库；交卷后自动更新复习间隔与学习日程",
         icon=":material/quiz:",
         badges=[
-            ("SM-2 自动联动", ":material/sync:", "blue"),
-            ("错题持久化" if db_connected else "离线模拟", ":material/history_edu:", "green" if db_connected else "orange"),
+            ("自动更新复习计划", ":material/sync:", "blue"),
+            ("错题自动归档" if db_connected else "离线演示", ":material/history_edu:", "green" if db_connected else "orange"),
         ],
     )
 
-    tab_quiz, tab_wrong = st.tabs([":material/edit_note: 在线自测与动态反馈", ":material/history_edu: 历史测验与错题本"])
+    node_names = [n.get("name", "") for n in nodes] or ["默认知识点"]
+    # 支持从看板或错题本「重新练习」跳转时自动选中目标知识点
+    pending_node = st.session_state.pop("pending_quiz_node", None)
+    if pending_node and pending_node in node_names:
+        st.session_state["quiz_node_select"] = pending_node
+    elif st.session_state.get("quiz_node_select") not in node_names:
+        st.session_state["quiz_node_select"] = node_names[0]
+
+    tab_quiz, tab_wrong = st.tabs([":material/edit_note: 在线自测", ":material/history_edu: 历史测验与错题本"])
 
     if "generated_quizzes" not in st.session_state:
         st.session_state["generated_quizzes"] = {}
@@ -114,7 +138,6 @@ def render_quiz_page_zyh(
         st.session_state["last_quiz_results"] = {}
 
     with tab_quiz:
-        node_names = [n.get("name", "") for n in nodes] or ["默认知识点"]
         with st.container(border=True):
             col_sel, col_btn = st.columns([3.6, 1.4], vertical_alignment="bottom")
             with col_sel:
@@ -128,7 +151,7 @@ def render_quiz_page_zyh(
                     icon=":material/auto_awesome:",
                     width="stretch",
                 ):
-                    with st.spinner("正在调用大模型命题并随机洗牌选项..."):
+                    with st.spinner("正在调用大模型出题并随机排列选项..."):
                         desc = str((selected_node or {}).get("description", ""))
                         q_pack = generate_node_quiz_zyh(
                             subject=subject,
@@ -148,21 +171,20 @@ def render_quiz_page_zyh(
                 is_ai = pack.get("mode") == "ai"
                 with st.container(horizontal=True, vertical_alignment="center"):
                     st.badge(
-                        "AI 实时命题" if is_ai else "本地工科专业题库",
+                        "AI 实时命题" if is_ai else "本地专业题库",
                         icon=":material/auto_awesome:" if is_ai else ":material/inventory_2:",
                         color="violet" if is_ai else "blue",
                     )
                     st.caption(pack.get("message", ""))
             else:
                 questions = get_mock_sample_questions_zyh(selected_name, subject=subject)
-                st.caption("当前展示本地工科专业题库（含完整解析）；点击右侧「AI 生成本节新题」可实时生成新考题。")
+                st.caption("当前展示本节精选专业练习题（提交答卷后显示逐题解析）；也可点击右侧让 AI 另出新题。")
 
         with st.form(key=f"quiz_form_{subject}_{selected_name}"):
             user_answers: dict[int, str | None] = {}
             for q in questions:
                 with st.container(border=True):
                     st.markdown(f":blue-badge[第 {q['id']} 题]  **{q['question']}**")
-                    # index=None 避免默认选中 A 导致空交卷误得分
                     user_answers[q["id"]] = st.radio(
                         f"选择第 {q['id']} 题答案",
                         q["options"],
@@ -171,7 +193,7 @@ def render_quiz_page_zyh(
                         label_visibility="collapsed",
                     )
             submitted = st.form_submit_button(
-                "提交答卷并触发 SM-2 与动态规划联动",
+                "提交答卷并更新复习计划",
                 icon=":material/send:",
                 type="primary",
                 width="stretch",
@@ -210,7 +232,7 @@ def render_quiz_page_zyh(
                     "user_answers": dict(user_answers),
                     "before": {},
                     "after": {},
-                    "hint": "当前为离线模拟模式，连接 SQLite 数据库后提交将自动更新 SM-2 并重排日程。",
+                    "hint": "当前为离线演示模式，连接本地数据库后提交将自动更新复习计划。",
                     "replan_adjs": [],
                 }
 
@@ -231,7 +253,7 @@ def render_quiz_page_zyh(
                         )
                         replan_res = trigger_dynamic_replan_zyh(subject, daily_hrs, trigger_reason=trig)
                         if replan_res.get("ok"):
-                            adjs = replan_res.get("adjustments") or []
+                            adjs = [format_plan_reason_zyh(a) for a in (replan_res.get("adjustments") or [])]
                             st.session_state.setdefault("last_replan_adjustments", {})[subject] = adjs
                             result_pack["replan_adjs"] = adjs
 
@@ -243,13 +265,40 @@ def render_quiz_page_zyh(
     with tab_wrong:
         latest_history = load_quiz_history_zyh(subject=subject) if db_connected else quiz_history
         if not latest_history:
-            st.caption("当前学科暂无历史测验记录。")
+            st.caption("当前学科暂无历史测验记录，完成首次自测后将自动归档在此。")
             return
+
+        # 错题本筛选条：支持按知识点筛选 + 只看含错题记录
+        f_node_col, f_only_col = st.columns([2.6, 1.8], vertical_alignment="bottom")
+        history_nodes = ["全部知识点"] + sorted({str(r.get("node_name", "")) for r in latest_history if r.get("node_name")})
+        with f_node_col:
+            filter_node = st.selectbox("按知识点筛选", history_nodes, key=f"wrong_filter_node_{subject}")
+        with f_only_col:
+            only_wrong = st.checkbox("仅看有错题的记录", value=False, key=f"wrong_only_chk_{subject}")
+
+        filtered_history = []
         for rec in latest_history:
-            score_pct = int(float(rec.get("score_rate", 0)) * 100)
-            icon_r = ":material/check_circle:" if score_pct >= 80 else (":material/error:" if score_pct < 60 else ":material/info:")
-            header = f"{rec.get('node_name', '')} ｜ 正确率 {score_pct}%（{rec.get('correct_count', 0)}/{rec.get('total_questions', 0)}）｜ {rec.get('created_at', '')}"
-            with st.expander(header, icon=icon_r):
+            if filter_node != "全部知识点" and rec.get("node_name") != filter_node:
+                continue
+            if only_wrong and not (rec.get("wrong_details") or []):
+                continue
+            filtered_history.append(rec)
+
+        st.caption(f"共匹配 **{len(filtered_history)}** 条测验记录")
+        if not filtered_history:
+            st.info("当前筛选条件下暂无符合的测验记录。", icon=":material/filter_list_off:")
+            return
+
+        for idx, rec in enumerate(filtered_history):
+            score_pct = int(round(float(rec.get("score_rate", 0)) * 100))
+            rec_node = str(rec.get("node_name", ""))
+            time_cn = format_datetime_cn_zyh(str(rec.get("created_at", "")))
+            status_tag = "优秀" if score_pct >= 80 else ("待补强" if score_pct < 60 else "及格")
+            header = (
+                f"{rec_node}  ｜  正确率 {score_pct}%（{rec.get('correct_count', 0)}/{rec.get('total_questions', 0)} · {status_tag}）"
+                f"  ｜  {time_cn}"
+            )
+            with st.expander(header):
                 wrongs = rec.get("wrong_details") or []
                 if not wrongs:
                     st.success("本次测验全对，无错题记录。", icon=":material/thumb_up:")
@@ -257,6 +306,18 @@ def render_quiz_page_zyh(
                     user_ans = w.get("your_answer") or w.get("answer", "")
                     with st.container(border=True):
                         st.markdown(f"**题目**：{w.get('question', '')}")
-                        st.markdown(f":red-badge[你的作答] {user_ans}    :green-badge[正确答案] {w.get('correct_answer', '')}")
+                        st.markdown(f":red-badge[你的作答] {user_ans}")
+                        st.markdown(f":green-badge[正确答案] {w.get('correct_answer', '')}")
                         if w.get("explanation"):
                             st.caption(f"解析：{w.get('explanation', '')}")
+
+                if rec_node in node_names:
+                    if st.button(
+                        f"重新练习「{rec_node}」",
+                        icon=":material/replay:",
+                        key=f"retry_node_{subject}_{rec.get('id', idx)}_{idx}",
+                        width="content",
+                    ):
+                        st.session_state["pending_quiz_node"] = rec_node
+                        st.toast(f"已为你选中「{rec_node}」，请切换到上方「在线自测」标签页作答！", icon=":material/edit_note:")
+                        st.rerun()

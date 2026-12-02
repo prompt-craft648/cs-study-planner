@@ -70,7 +70,15 @@ from ui.dashboard import (
 )
 from ui.export_view import check_backend_ready_zyh
 from ui.planner_view import calc_exam_budget_hint_zyh
-from ui.styles import sanitize_badge_text_zyh, sanitize_resource_desc_zyh
+from ui.resources_view import sort_search_results_by_relevance_zyh
+from ui.styles import (
+    format_datetime_cn_zyh,
+    format_plan_reason_zyh,
+    format_tag_cn_zyh,
+    is_seed_disclaimer_note_zyh,
+    sanitize_badge_text_zyh,
+    sanitize_resource_desc_zyh,
+)
 
 
 def test_offline_and_timeout_stress_zyh(tmp_db: str) -> None:
@@ -162,6 +170,19 @@ def test_invalid_inputs_stress_zyh(tmp_db: str) -> None:
     assert cleaned_spam == "个人收藏书籍列表" and len(cleaned_spam) <= 165
     assert len(sanitize_resource_desc_zyh("测试简介" * 200)) <= 165
     assert "[" not in sanitize_badge_text_zyh("bad[tag]:name")
+    assert format_tag_cn_zyh("tutorial") == "教程"
+    assert "调整每日学时" in format_plan_reason_zyh("触发：hours_changed")
+    assert format_datetime_cn_zyh("2026-12-01T19:33:12") == "12月01日 19:33"
+    assert is_seed_disclaimer_note_zyh("人工精选静态导航；stars 非实时统计") is True
+    assert is_seed_disclaimer_note_zyh("个人笔记：复习装饰器") is False
+    ranked = sort_search_results_by_relevance_zyh(
+        [
+            {"title": "ohmyzsh/ohmyzsh", "description": "shell framework", "tags": [], "quality_score": 99.7},
+            {"title": "Python-100-Days", "description": "Python tutorial", "tags": ["python"], "quality_score": 88.0},
+        ],
+        "Python",
+    )
+    assert ranked[0]["title"] == "Python-100-Days"
 
 
 def test_cold_start_full_loop_zyh(tmp_db: str) -> None:

@@ -2,6 +2,9 @@
 # 灵感源自 landonorris.com（OFF+BRAND / Awwwards SOTY）：深炭黑基底 + 荧光青柠点睛 + 高对比度工业排版
 # 采用纯本地系统字体族（sans-serif / monospace），避免国内或离线教室网络加载外链字体阻塞首屏
 
+[client]
+toolbarMode = "minimal"
+
 [theme]
 base = "dark"
 showSidebarBorder = true

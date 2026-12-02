@@ -46,6 +46,28 @@ RESOURCE_STATUS_CN_MAP: dict[str, str] = {
     "done": "已学完",
 }
 
+TRIGGER_REASON_CN_MAP: dict[str, str] = {
+    "hours_changed": "调整每日学时",
+    "initial": "初始拓扑排程",
+    "manual": "手动重排",
+    "quiz_low": "自测薄弱补强",
+    "quiz_high": "自测高分加速",
+    "quiz_review": "自测后同步复习",
+}
+
+
+def format_plan_reason_zyh(reason: str) -> str:
+    """将后端排程原因中的内部英文触发码与演示占位语转换为可读中文。"""
+    text = str(reason or "").strip()
+    if not text:
+        return "按前置依赖与每日学时自动安排"
+    if "离线演示数据" in text:
+        return "初始示例学习日程（可根据实际节奏调整学时重排）"
+    for code, cn in TRIGGER_REASON_CN_MAP.items():
+        text = text.replace(f"触发：{code}", f"来源：{cn}")
+        text = text.replace(f"重排原因：{code}", f"重排原因：{cn}")
+    return text
+
 
 def format_status_cn_zyh(status: str) -> str:
     """将知识点状态英文枚举映射为中文说明。"""
@@ -100,7 +122,7 @@ def build_markdown_report_zyh(
             mark = "x" if t.get("completed") else " "
             lines.append(
                 f"- [{mark}] `{t.get('plan_date', '')}` | **{t.get('node_name', '')}** "
-                f"[{format_task_type_cn_zyh(t.get('task_type', ''))} · {t.get('allocated_hours', 1.0)}h] —— {t.get('reason', '')}"
+                f"[{format_task_type_cn_zyh(t.get('task_type', ''))} · {t.get('allocated_hours', 1.0)}h] —— {format_plan_reason_zyh(t.get('reason', ''))}"
             )
     else:
         lines.append("- 当前暂无待执行日程任务。")
@@ -229,7 +251,7 @@ def build_docx_report_bytes_zyh(
                 str(t.get("node_name", "")),
                 format_task_type_cn_zyh(t.get("task_type", "")),
                 f"{t.get('allocated_hours', 1.0)}h",
-                f"[{done_txt}] {t.get('reason', '')}",
+                f"[{done_txt}] {format_plan_reason_zyh(t.get('reason', ''))}",
             ]
             for cell, v in zip(row_cells, vals):
                 style_run_zyh(cell.paragraphs[0].add_run(v), size_pt=9.5)

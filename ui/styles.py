@@ -1,11 +1,12 @@
 # -*- coding: utf-8 -*-
 """
-LN4 先锋暗黑 × 荧光青柠视觉组件与状态标签模块（赵殷昊维护）。
-灵感源自 landonorris.com（Awwwards SOTY）：深炭黑碳纤维质感、#D2FF00 荧光青柠高能点睛、
-纯本地等宽与无衬线字体栈（零外链依赖，断网秒开）与细腻微交互。
+LN4 先锋暗黑 × 荧光青柠视觉组件、排版清洗与状态标签模块（赵殷昊维护）。
+灵感源自 landonorris.com：深炭黑碳纤维基底、#D2FF00 荧光青柠高能点睛、
+纯本地无衬线与等宽字体栈（零外链依赖，断网秒开）、高对比度交互态与中文化文案格式化。
 所有自定义函数严格以 _zyh 结尾。
 """
 
+from datetime import datetime
 from html import escape
 import re
 import streamlit as st
@@ -15,56 +16,97 @@ from services.exporter import (
     RESOURCE_STATUS_CN_MAP,
     SOURCE_CN_MAP,
     STATUS_CN_MAP,
+    format_plan_reason_zyh,
 )
+
+TAG_CN_MAP: dict[str, str] = {
+    "tutorial": "教程",
+    "guide": "指南",
+    "practice": "实战练习",
+    "project": "项目实战",
+    "reference": "参考手册",
+    "beginner": "入门",
+    "intermediate": "进阶",
+    "advanced": "高阶",
+    "awesome": "精选合集",
+    "algorithms": "算法",
+    "algorithm": "算法",
+    "notes": "笔记",
+    "local_note": "本地笔记",
+}
 
 
 def inject_custom_css_zyh() -> None:
-    """注入 LN4 高对比度主按钮、呼吸遥测指示灯与碳纤维微光卡片动效。"""
+    """注入 LN4 高对比度主按钮、禁用态置灰、清晰暗色控件边框与微光卡片动效。"""
     st.html(
         """
         <style>
-        /* 主按钮荧光青柠底配深炭黑粗字（确保极高对比度与 LN4 标志性视觉） */
-        button[kind="primary"],
-        button[data-testid="stBaseButton-primary"],
-        button[data-testid="stBaseButton-primaryFormSubmit"] {
+        /* 仅对可用态主按钮应用荧光青柠底配深炭黑粗字 */
+        button[kind="primary"]:not(:disabled),
+        button[data-testid="stBaseButton-primary"]:not(:disabled),
+        button[data-testid="stBaseButton-primaryFormSubmit"]:not(:disabled) {
             background-color: #D2FF00 !important;
             color: #111112 !important;
             border: 1px solid #D2FF00 !important;
             font-weight: 700 !important;
-            letter-spacing: 0.03em !important;
+            letter-spacing: 0.02em !important;
             transition: transform 0.16s ease, box-shadow 0.2s ease, background-color 0.16s ease !important;
         }
-        button[kind="primary"]:hover,
-        button[data-testid="stBaseButton-primary"]:hover,
-        button[data-testid="stBaseButton-primaryFormSubmit"]:hover {
+        button[kind="primary"]:not(:disabled):hover,
+        button[data-testid="stBaseButton-primary"]:not(:disabled):hover,
+        button[data-testid="stBaseButton-primaryFormSubmit"]:not(:disabled):hover {
             background-color: #E2FF4D !important;
             color: #09090A !important;
-            box-shadow: 0 0 20px rgba(210, 255, 0, 0.35) !important;
+            box-shadow: 0 0 18px rgba(210, 255, 0, 0.34) !important;
             transform: translateY(-1px) !important;
         }
-        button[kind="primary"] p,
-        button[data-testid="stBaseButton-primary"] p,
-        button[data-testid="stBaseButton-primaryFormSubmit"] p,
-        button[kind="primary"] span,
-        button[data-testid="stBaseButton-primary"] span,
-        button[data-testid="stBaseButton-primaryFormSubmit"] span {
+        button[kind="primary"]:not(:disabled) p,
+        button[data-testid="stBaseButton-primary"]:not(:disabled) p,
+        button[data-testid="stBaseButton-primaryFormSubmit"]:not(:disabled) p,
+        button[kind="primary"]:not(:disabled) span,
+        button[data-testid="stBaseButton-primary"]:not(:disabled) span,
+        button[data-testid="stBaseButton-primaryFormSubmit"]:not(:disabled) span {
             color: #111112 !important;
             font-weight: 700 !important;
         }
 
+        /* 禁用按钮明确置灰，防止误以为可点击 */
+        button:disabled,
+        button[data-testid="stBaseButton-primary"]:disabled,
+        button[data-testid="stBaseButton-secondary"]:disabled {
+            background-color: #20221E !important;
+            color: #6B6F66 !important;
+            border: 1px solid #2E302B !important;
+            box-shadow: none !important;
+            transform: none !important;
+            opacity: 0.55 !important;
+            cursor: not-allowed !important;
+        }
+        button:disabled p,
+        button:disabled span {
+            color: #6B6F66 !important;
+            font-weight: 500 !important;
+        }
+
         /* 次级按钮与链接按钮暗色工业质感 + 荧光青柠悬停边 */
-        button[kind="secondary"],
-        button[data-testid="stBaseButton-secondary"],
+        button[kind="secondary"]:not(:disabled),
+        button[data-testid="stBaseButton-secondary"]:not(:disabled),
         a[data-testid="stBaseLinkButton-secondary"] {
-            border-color: #2E302B !important;
+            border-color: #353831 !important;
             transition: border-color 0.18s ease, box-shadow 0.18s ease !important;
         }
-        button[kind="secondary"]:hover,
-        button[data-testid="stBaseButton-secondary"]:hover,
+        button[kind="secondary"]:not(:disabled):hover,
+        button[data-testid="stBaseButton-secondary"]:not(:disabled):hover,
         a[data-testid="stBaseLinkButton-secondary"]:hover {
             border-color: #D2FF00 !important;
             color: #D2FF00 !important;
             box-shadow: 0 0 12px rgba(210, 255, 0, 0.16) !important;
+        }
+
+        /* 提升深色背景下未勾选复选框与单选圆圈的边框可见度 */
+        label[data-baseweb="checkbox"] > span:first-child,
+        label[data-baseweb="radio"] > div:first-child {
+            border-color: #676C60 !important;
         }
 
         /* 边框卡片悬停微光效果 */
@@ -72,29 +114,24 @@ def inject_custom_css_zyh() -> None:
             transition: border-color 0.2s ease, box-shadow 0.2s ease;
         }
         div[data-testid="stVerticalBlockBorderWrapper"]:hover {
-            border-color: rgba(210, 255, 0, 0.38) !important;
+            border-color: rgba(210, 255, 0, 0.34) !important;
         }
 
-        /* Metric KPI 卡片碳纤深底 + 荧光数值强调 */
+        /* Metric KPI 卡片碳纤深底 */
         div[data-testid="stMetric"] {
             background: linear-gradient(155deg, #1B1C19 0%, #141513 100%) !important;
             border-color: #2E302B !important;
             transition: border-color 0.2s ease, transform 0.18s ease;
         }
         div[data-testid="stMetric"]:hover {
-            border-color: rgba(210, 255, 0, 0.55) !important;
-            transform: translateY(-2px);
+            border-color: rgba(210, 255, 0, 0.5) !important;
+            transform: translateY(-1px);
         }
         div[data-testid="stMetricValue"] {
             letter-spacing: -0.02em;
         }
 
-        /* 进度条荧光青柠高光 */
-        div[data-testid="stProgress"] div[role="progressbar"] > div {
-            background: linear-gradient(90deg, #00F0B5 0%, #D2FF00 100%) !important;
-        }
-
-        /* 侧边栏单选激活态锐利高亮 */
+        /* 侧边栏单选导航悬停高亮 */
         section[data-testid="stSidebar"] label[data-baseweb="radio"] {
             border-radius: 6px;
             padding: 6px 10px;
@@ -104,21 +141,21 @@ def inject_custom_css_zyh() -> None:
             background-color: rgba(210, 255, 0, 0.08);
         }
 
-        /* LN4 风格页面 Hero 横幅与呼吸遥测灯 */
+        /* 页面 Hero 横幅与呼吸状态灯 */
         @keyframes ln4Pulse {
-            0%, 100% { opacity: 1; box-shadow: 0 0 0 0 rgba(210, 255, 0, 0.7); }
-            50% { opacity: 0.65; box-shadow: 0 0 0 6px rgba(210, 255, 0, 0); }
+            0%, 100% { opacity: 1; box-shadow: 0 0 0 0 rgba(210, 255, 0, 0.65); }
+            50% { opacity: 0.65; box-shadow: 0 0 0 5px rgba(210, 255, 0, 0); }
         }
         .ln4-hero {
             position: relative;
             overflow: hidden;
             background:
-                radial-gradient(circle at 92% -10%, rgba(210, 255, 0, 0.18), transparent 46%),
+                radial-gradient(circle at 92% -10%, rgba(210, 255, 0, 0.15), transparent 46%),
                 linear-gradient(135deg, #181917 0%, #111112 65%, #161814 100%);
             border: 1px solid #2E302B;
             border-left: 3px solid #D2FF00;
             border-radius: 6px;
-            padding: 20px 24px 18px 24px;
+            padding: 18px 22px 16px 22px;
             margin-bottom: 14px;
         }
         .ln4-hero::after {
@@ -126,8 +163,8 @@ def inject_custom_css_zyh() -> None:
             position: absolute;
             inset: 0;
             background-image:
-                linear-gradient(rgba(255, 255, 255, 0.025) 1px, transparent 1px),
-                linear-gradient(90deg, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+                linear-gradient(rgba(255, 255, 255, 0.022) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(255, 255, 255, 0.022) 1px, transparent 1px);
             background-size: 24px 24px;
             pointer-events: none;
         }
@@ -137,7 +174,7 @@ def inject_custom_css_zyh() -> None:
             display: flex;
             justify-content: space-between;
             align-items: flex-end;
-            gap: 16px;
+            gap: 14px;
             flex-wrap: wrap;
         }
         .ln4-kicker {
@@ -147,10 +184,9 @@ def inject_custom_css_zyh() -> None:
             font-family: 'Cascadia Mono', 'Consolas', 'Courier New', monospace;
             font-size: 11px;
             font-weight: 600;
-            letter-spacing: 0.16em;
-            text-transform: uppercase;
+            letter-spacing: 0.12em;
             color: #D2FF00;
-            margin-bottom: 8px;
+            margin-bottom: 6px;
         }
         .ln4-dot {
             width: 7px;
@@ -158,20 +194,20 @@ def inject_custom_css_zyh() -> None:
             border-radius: 50%;
             background: #D2FF00;
             display: inline-block;
-            animation: ln4Pulse 2s infinite;
+            animation: ln4Pulse 2.2s infinite;
         }
         .ln4-title {
             font-family: 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', sans-serif;
-            font-size: 26px;
+            font-size: 25px;
             font-weight: 800;
             line-height: 1.2;
             letter-spacing: -0.02em;
             color: #F4F5F0;
-            margin: 0 0 6px 0;
+            margin: 0 0 5px 0;
         }
         .ln4-sub {
             font-size: 13.5px;
-            color: #989B92;
+            color: #A4A89E;
             margin: 0;
         }
         .ln4-pills {
@@ -181,10 +217,8 @@ def inject_custom_css_zyh() -> None:
             align-items: center;
         }
         .ln4-pill {
-            font-family: 'Cascadia Mono', 'Consolas', 'Courier New', monospace;
-            font-size: 11px;
+            font-size: 11.5px;
             font-weight: 600;
-            letter-spacing: 0.06em;
             padding: 4px 10px;
             border-radius: 3px;
             border: 1px solid #353831;
@@ -206,8 +240,8 @@ def inject_custom_css_zyh() -> None:
         }
         .ln4-brand-code {
             font-family: 'Cascadia Mono', 'Consolas', 'Courier New', monospace;
-            font-size: 10px;
-            letter-spacing: 0.18em;
+            font-size: 10.5px;
+            letter-spacing: 0.12em;
             color: #D2FF00;
             display: flex;
             align-items: center;
@@ -218,13 +252,13 @@ def inject_custom_css_zyh() -> None:
             font-family: 'Segoe UI', 'Microsoft YaHei', sans-serif;
             font-size: 20px;
             font-weight: 800;
-            letter-spacing: 0.06em;
+            letter-spacing: 0.05em;
             color: #F4F5F0;
             line-height: 1.1;
         }
         .ln4-brand-tag {
-            font-size: 11.5px;
-            color: #8F9389;
+            font-size: 12px;
+            color: #989B92;
             margin-top: 4px;
         }
         </style>
@@ -233,13 +267,13 @@ def inject_custom_css_zyh() -> None:
 
 
 def render_sidebar_brand_zyh() -> None:
-    """渲染侧边栏顶部 LN4 赛号遥测风格品牌徽标块。"""
+    """渲染侧边栏顶部简洁现代品牌卡片。"""
     st.html(
         """
         <div class="ln4-brand">
-            <div class="ln4-brand-code"><span class="ln4-dot"></span>SYS // CS-04 TELEMETRY</div>
+            <div class="ln4-brand-code"><span class="ln4-dot"></span>智能学习助手</div>
             <div class="ln4-brand-name">CS-PLANNER</div>
-            <div class="ln4-brand-tag">工科多源学习资源与动态规划引擎</div>
+            <div class="ln4-brand-tag">工科多源资源与动态规划系统</div>
         </div>
         """
     )
@@ -269,6 +303,33 @@ def format_resource_status_cn_zyh(status: str) -> str:
     return RESOURCE_STATUS_CN_MAP.get(status, status or "未知")
 
 
+def format_tag_cn_zyh(tag: str) -> str:
+    """将常见英文资源标签翻译为自然中文，同时保留专有技术词。"""
+    cleaned = sanitize_badge_text_zyh(tag)
+    return TAG_CN_MAP.get(cleaned.lower(), cleaned)
+
+
+def format_datetime_cn_zyh(iso_str: str) -> str:
+    """将 ISO 时间字符串格式化为简洁中文（如 12月01日 19:33）。"""
+    raw = str(iso_str or "").strip()
+    if not raw:
+        return "未知时间"
+    try:
+        dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        return dt.strftime("%m月%d日 %H:%M")
+    except ValueError:
+        return raw[:16].replace("T", " ")
+
+
+def is_seed_disclaimer_note_zyh(note: str) -> bool:
+    """判断资源 notes 字段是否为种子数据的内置免责说明，避免误填进用户个人笔记框。"""
+    text = str(note or "").strip()
+    if not text:
+        return False
+    markers = ("精选静态导航", "非实时统计", "预置演示评分", "不代表实时统计")
+    return any(m in text for m in markers)
+
+
 def format_task_badge_md_zyh(task_type: str) -> str:
     """返回日程任务类型的 Markdown 语义彩色徽章。"""
     mapping = {
@@ -283,16 +344,13 @@ def sanitize_resource_desc_zyh(description: str, max_len: int = 160) -> str:
     """清洗并截断 GitHub 仓库简介，拦截全角空格填充、私用区字符与生僻字 SEO 刷榜乱码。"""
     if not isinstance(description, str) or not description.strip():
         return "暂无简介"
-    # 截断 GitHub 刷榜仓库常见的“大量全角空格 / == 后接生僻字堆砌”尾部
     text = re.split(r"\u3000{3,}|={2,}\s*[^\x00-\x7f]{10,}", description, maxsplit=1)[0]
-    # 剔除私用区字符(PUA)与不可见控制字符
     text = re.sub(r"[\x00-\x1f\x7f-\x9f\ue000-\uf8ff]+", " ", text)
     text = re.sub(r"\s+", " ", text).strip()
     if not text:
         return "（原仓库简介包含异常刷榜字符，已自动过滤）"
     if len(text) > max_len:
         text = text[:max_len].rstrip(" ,，、;；") + "…"
-    # 转义 $ 避免仓库简介中的 Shell 变量或价格被误解析为 LaTeX 公式
     return text.replace("$", r"\$")
 
 
@@ -320,15 +378,15 @@ def render_page_header_zyh(
     icon: str,
     badges: list[tuple[str, str, str]] | None = None,
 ) -> None:
-    """渲染 LN4 碳纤维遥测风页面 Hero 横幅：实时脉冲灯、大标题与技术状态胶囊。"""
+    """渲染碳纤维暗黑风页面顶部 Hero 横幅：状态灯、清晰中文标题与功能标签。"""
     code_map = {
-        ":material/dashboard:": "TELEMETRY // 01 · LEARNING DASHBOARD",
-        ":material/explore:": "RADAR // 02 · MULTI-SOURCE HUB",
-        ":material/calendar_month:": "STRATEGY // 03 · DYNAMIC PLANNER",
-        ":material/quiz:": "SIMULATOR // 04 · AI QUIZ & SM-2",
-        ":material/tune:": "CONTROL // 05 · EXPORT & SYSTEM",
+        ":material/dashboard:": "01 · 学情总览",
+        ":material/explore:": "02 · 多源资源库",
+        ":material/calendar_month:": "03 · 动态学习规划",
+        ":material/quiz:": "04 · 自测与错题本",
+        ":material/tune:": "05 · 报告与设置",
     }
-    kicker = code_map.get(icon, "TELEMETRY // CS-PLANNER")
+    kicker = code_map.get(icon, "CS-PLANNER")
     pills_html = ""
     if badges:
         parts = []

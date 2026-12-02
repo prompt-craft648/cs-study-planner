@@ -104,6 +104,73 @@ def render_quiz_result_panel_zyh(result_pack: dict[str, Any]) -> None:
             st.write(q["explanation"])
 
 
+@st.fragment
+def render_wrong_history_fragment_zyh(
+    subject: str,
+    node_names: list[str],
+    quiz_history: list[dict[str, Any]],
+    db_connected: bool,
+) -> None:
+    """局部刷新片段：错题本按知识点与仅看错题筛选仅局部刷新，不牵连整页重绘。"""
+    latest_history = load_quiz_history_zyh(subject=subject) if db_connected else quiz_history
+    if not latest_history:
+        st.caption("当前学科暂无历史测验记录，完成首次自测后将自动归档在此。")
+        return
+
+    f_node_col, f_only_col = st.columns([2.6, 1.8], vertical_alignment="bottom")
+    history_nodes = ["全部知识点"] + sorted({str(r.get("node_name", "")) for r in latest_history if r.get("node_name")})
+    with f_node_col:
+        filter_node = st.selectbox("按知识点筛选", history_nodes, key=f"wrong_filter_node_{subject}")
+    with f_only_col:
+        only_wrong = st.checkbox("仅看有错题的记录", value=False, key=f"wrong_only_chk_{subject}")
+
+    filtered_history = []
+    for rec in latest_history:
+        if filter_node != "全部知识点" and rec.get("node_name") != filter_node:
+            continue
+        if only_wrong and not (rec.get("wrong_details") or []):
+            continue
+        filtered_history.append(rec)
+
+    st.caption(f"共匹配 **{len(filtered_history)}** 条测验记录")
+    if not filtered_history:
+        st.info("当前筛选条件下暂无符合的测验记录。", icon=":material/filter_list_off:")
+        return
+
+    for idx, rec in enumerate(filtered_history):
+        score_pct = int(round(float(rec.get("score_rate", 0)) * 100))
+        rec_node = str(rec.get("node_name", ""))
+        time_cn = format_datetime_cn_zyh(str(rec.get("created_at", "")))
+        status_tag = "优秀" if score_pct >= 80 else ("待补强" if score_pct < 60 else "及格")
+        header = (
+            f"{rec_node}  ｜  正确率 {score_pct}%（{rec.get('correct_count', 0)}/{rec.get('total_questions', 0)} · {status_tag}）"
+            f"  ｜  {time_cn}"
+        )
+        with st.expander(header):
+            wrongs = rec.get("wrong_details") or []
+            if not wrongs:
+                st.success("本次测验全对，无错题记录。", icon=":material/thumb_up:")
+            for w in wrongs:
+                user_ans = w.get("your_answer") or w.get("answer", "")
+                with st.container(border=True):
+                    st.markdown(f"**题目**：{w.get('question', '')}")
+                    st.markdown(f":red-badge[你的作答] {user_ans}")
+                    st.markdown(f":green-badge[正确答案] {w.get('correct_answer', '')}")
+                    if w.get("explanation"):
+                        st.caption(f"解析：{w.get('explanation', '')}")
+
+            if rec_node in node_names:
+                if st.button(
+                    f"重新练习「{rec_node}」",
+                    icon=":material/replay:",
+                    key=f"retry_node_{subject}_{rec.get('id', idx)}_{idx}",
+                    width="content",
+                ):
+                    st.session_state["pending_quiz_node"] = rec_node
+                    st.session_state["pending_quiz_view"] = "在线自测"
+                    st.rerun(scope="app")
+
+
 def render_quiz_page_zyh(
     subject: str,
     nodes: list[dict[str, Any]],
@@ -276,61 +343,4 @@ def render_quiz_page_zyh(
             render_quiz_result_panel_zyh(st.session_state["last_quiz_results"][quiz_cache_key])
 
     else:
-        latest_history = load_quiz_history_zyh(subject=subject) if db_connected else quiz_history
-        if not latest_history:
-            st.caption("当前学科暂无历史测验记录，完成首次自测后将自动归档在此。")
-            return
-
-        # 错题本筛选条：支持按知识点筛选 + 只看含错题记录
-        f_node_col, f_only_col = st.columns([2.6, 1.8], vertical_alignment="bottom")
-        history_nodes = ["全部知识点"] + sorted({str(r.get("node_name", "")) for r in latest_history if r.get("node_name")})
-        with f_node_col:
-            filter_node = st.selectbox("按知识点筛选", history_nodes, key=f"wrong_filter_node_{subject}")
-        with f_only_col:
-            only_wrong = st.checkbox("仅看有错题的记录", value=False, key=f"wrong_only_chk_{subject}")
-
-        filtered_history = []
-        for rec in latest_history:
-            if filter_node != "全部知识点" and rec.get("node_name") != filter_node:
-                continue
-            if only_wrong and not (rec.get("wrong_details") or []):
-                continue
-            filtered_history.append(rec)
-
-        st.caption(f"共匹配 **{len(filtered_history)}** 条测验记录")
-        if not filtered_history:
-            st.info("当前筛选条件下暂无符合的测验记录。", icon=":material/filter_list_off:")
-            return
-
-        for idx, rec in enumerate(filtered_history):
-            score_pct = int(round(float(rec.get("score_rate", 0)) * 100))
-            rec_node = str(rec.get("node_name", ""))
-            time_cn = format_datetime_cn_zyh(str(rec.get("created_at", "")))
-            status_tag = "优秀" if score_pct >= 80 else ("待补强" if score_pct < 60 else "及格")
-            header = (
-                f"{rec_node}  ｜  正确率 {score_pct}%（{rec.get('correct_count', 0)}/{rec.get('total_questions', 0)} · {status_tag}）"
-                f"  ｜  {time_cn}"
-            )
-            with st.expander(header):
-                wrongs = rec.get("wrong_details") or []
-                if not wrongs:
-                    st.success("本次测验全对，无错题记录。", icon=":material/thumb_up:")
-                for w in wrongs:
-                    user_ans = w.get("your_answer") or w.get("answer", "")
-                    with st.container(border=True):
-                        st.markdown(f"**题目**：{w.get('question', '')}")
-                        st.markdown(f":red-badge[你的作答] {user_ans}")
-                        st.markdown(f":green-badge[正确答案] {w.get('correct_answer', '')}")
-                        if w.get("explanation"):
-                            st.caption(f"解析：{w.get('explanation', '')}")
-
-                if rec_node in node_names:
-                    if st.button(
-                        f"重新练习「{rec_node}」",
-                        icon=":material/replay:",
-                        key=f"retry_node_{subject}_{rec.get('id', idx)}_{idx}",
-                        width="content",
-                    ):
-                        st.session_state["pending_quiz_node"] = rec_node
-                        st.session_state["pending_quiz_view"] = "在线自测"
-                        st.rerun()
+        render_wrong_history_fragment_zyh(subject, node_names, quiz_history, db_connected)

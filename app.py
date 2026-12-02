@@ -1,12 +1,14 @@
 # -*- coding: utf-8 -*-
 """
 工科多源学习资源与动态规划助手 —— Streamlit 主入口（赵殷昊维护）。
-采用 LN4 碳纤维暗黑 × 荧光青柠视觉体系，支持跨页快捷跳转与新学科自动切换。
+采用单次冷启动数据库初始化、按页面按需查询（Lazy Loading）与跨页快捷跳转，确保极致流畅。
 """
 
+import os
 import streamlit as st
 
 from services.data_bridge import (
+    DEFAULT_DB_PATH,
     ensure_backend_db_zyh,
     load_nodes_zyh,
     load_quiz_history_zyh,
@@ -31,8 +33,11 @@ NAV_PAGES = [
 
 
 def init_session_state_zyh() -> tuple[list[str], bool]:
-    """初始化后端数据库、学科列表、默认学时以及跨页/跨学科快捷跳转状态。"""
-    ensure_backend_db_zyh()
+    """按需冷启动初始化数据库，仅首次或删库后建表；同时处理跨页/跨学科跳转状态。"""
+    if not st.session_state.get("db_bootstrapped") or not os.path.exists(DEFAULT_DB_PATH):
+        ensure_backend_db_zyh()
+        st.session_state["db_bootstrapped"] = True
+
     subjects, db_connected = load_subjects_zyh()
     if "daily_hours" not in st.session_state:
         st.session_state["daily_hours"] = 2.0
@@ -98,7 +103,7 @@ def render_sidebar_zyh(subjects: list[str], db_connected: bool) -> tuple[str, st
 
 
 def main_zyh() -> None:
-    """应用主入口函数：配置页面、注入视觉样式并路由至对应功能页面。"""
+    """应用主入口函数：按当前激活页面按需加载数据，消除冗余跨表查询。"""
     st.set_page_config(
         page_title="CS-Planner · 工科动态学习规划引擎",
         page_icon=":material/bolt:",
@@ -108,23 +113,29 @@ def main_zyh() -> None:
     inject_custom_css_zyh()
     subjects, db_connected = init_session_state_zyh()
     subject, page = render_sidebar_zyh(subjects, db_connected)
-
     daily_hours = float(st.session_state.get("daily_hours", 2.0))
-    nodes = load_nodes_zyh(subject)
-    resources = load_resources_zyh(subject=subject)
-    tasks = load_tasks_zyh(subject, daily_hours=daily_hours)
-    quiz_history = load_quiz_history_zyh(subject=subject)
 
     try:
         if page == "学情总览看板":
+            nodes = load_nodes_zyh(subject)
+            tasks = load_tasks_zyh(subject, daily_hours=daily_hours)
+            quiz_history = load_quiz_history_zyh(subject=subject)
             render_dashboard_page_zyh(subject, nodes, tasks, quiz_history, db_connected=db_connected)
         elif page == "多源资源库":
+            resources = load_resources_zyh(subject=subject)
             render_resources_page_zyh(subject, resources, db_connected=db_connected)
         elif page == "动态学习规划":
+            nodes = load_nodes_zyh(subject)
+            tasks = load_tasks_zyh(subject, daily_hours=daily_hours)
             render_planner_page_zyh(subject, nodes, tasks, all_subjects=subjects)
         elif page == "AI 刷题与错题本":
+            nodes = load_nodes_zyh(subject)
+            quiz_history = load_quiz_history_zyh(subject=subject)
             render_quiz_page_zyh(subject, nodes, quiz_history, db_connected=db_connected)
         elif page == "报告导出与设置":
+            nodes = load_nodes_zyh(subject)
+            tasks = load_tasks_zyh(subject, daily_hours=daily_hours)
+            quiz_history = load_quiz_history_zyh(subject=subject)
             render_export_settings_page_zyh(subject, nodes, tasks, quiz_history)
     except Exception as exc:
         st.error(f"页面渲染发生异常，已安全拦截：{exc}", icon=":material/error:")

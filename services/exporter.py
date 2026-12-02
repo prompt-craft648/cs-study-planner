@@ -9,11 +9,6 @@ from datetime import date
 import io
 from typing import Any
 
-from docx import Document
-from docx.enum.text import WD_ALIGN_PARAGRAPH
-from docx.oxml.ns import qn
-from docx.shared import Pt, RGBColor
-
 
 STATUS_CN_MAP: dict[str, str] = {
     "mastered": "已掌握",
@@ -148,6 +143,9 @@ def build_markdown_report_zyh(
 
 def style_run_zyh(run: Any, font_name: str = "宋体", size_pt: float = 10.5, bold: bool = False) -> None:
     """为 python-docx 文本片段统一设置中文字体、纯黑字色与字号。"""
+    from docx.oxml.ns import qn
+    from docx.shared import Pt, RGBColor
+
     run.bold = bold
     run.font.name = "Times New Roman"
     run.font.size = Pt(size_pt)
@@ -157,8 +155,10 @@ def style_run_zyh(run: Any, font_name: str = "宋体", size_pt: float = 10.5, bo
     rfonts.set(qn("w:eastAsia"), font_name)
 
 
-def add_heading_zyh(doc: Document, text: str) -> None:
+def add_heading_zyh(doc: Any, text: str) -> None:
     """向 Word 文档添加简洁黑白黑体一级标题。"""
+    from docx.shared import Pt
+
     p = doc.add_paragraph()
     p.paragraph_format.space_before = Pt(10)
     p.paragraph_format.space_after = Pt(4)
@@ -172,7 +172,12 @@ def build_docx_report_bytes_zyh(
     quiz_history: list[dict[str, Any]],
     due_nodes: list[dict[str, Any]] | None = None,
 ) -> bytes:
-    """使用 python-docx 生成简洁黑白正式版 Word 学习与错题复习报告，返回内存字节流。"""
+    """使用 python-docx 生成简洁黑白正式版 Word 学习与错题复习报告，按需延迟导入依赖以加速冷启动。"""
+    from docx import Document
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.oxml.ns import qn
+    from docx.shared import Pt
+
     due_list = due_nodes or []
     doc = Document()
     normal_style = doc.styles["Normal"]

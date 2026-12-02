@@ -122,15 +122,14 @@ def inject_custom_css_zyh() -> None:
             border-color: rgba(210, 255, 0, 0.34) !important;
         }
 
-        /* Metric KPI 卡片碳纤深底 */
+        /* Metric KPI 卡片碳纤深底（去掉位移抖动，仅保留微光边框反馈） */
         div[data-testid="stMetric"] {
             background: linear-gradient(155deg, #1B1C19 0%, #141513 100%) !important;
             border-color: #2E302B !important;
-            transition: border-color 0.2s ease, transform 0.18s ease;
+            transition: border-color 0.15s ease;
         }
         div[data-testid="stMetric"]:hover {
-            border-color: rgba(210, 255, 0, 0.5) !important;
-            transform: translateY(-1px);
+            border-color: rgba(210, 255, 0, 0.45) !important;
         }
         div[data-testid="stMetricValue"] {
             letter-spacing: -0.02em;

@@ -324,6 +324,68 @@ def build_quiz_trend_figure_zyh(quiz_history: list[dict[str, Any]]) -> dict[str,
     }
 
 
+@st.fragment
+def render_dashboard_recs_fragment_zyh(
+    subject: str, nodes: list[dict[str, Any]], db_connected: bool
+) -> None:
+    """局部刷新片段：仅在切换推荐知识点时重绘 2x2 资源卡片，避免牵连重算上方 4 张 ECharts 图表。"""
+    with st.container(border=True):
+        st.markdown("##### :material/auto_awesome: 个性化学习资源推荐")
+        if nodes and db_connected:
+            default_idx = next((i for i, n in enumerate(nodes) if n.get("status") == "weak"), 0)
+            node_labels = [
+                f"{n.get('name', '')}（{format_node_status_zyh(n.get('status', ''))}）"
+                for n in nodes
+            ]
+            sel_col, badge_col = st.columns([3, 2], vertical_alignment="bottom")
+            with sel_col:
+                chosen_label = st.selectbox(
+                    "选择知识点查看对应推荐资源",
+                    node_labels,
+                    index=default_idx,
+                    key=f"dash_rec_node_{subject}",
+                )
+            chosen_node = nodes[node_labels.index(chosen_label)]
+            rec_pack = (
+                load_recommended_resources_zyh(chosen_node["id"], top_k=4)
+                if isinstance(chosen_node.get("id"), int)
+                else {"strategy": "巩固提升推荐", "items": []}
+            )
+            strategy = rec_pack.get("strategy", "巩固提升推荐")
+            s_color = "red" if "补弱" in strategy else ("green" if "进阶" in strategy else "blue")
+            with badge_col:
+                with st.container(horizontal=True, horizontal_alignment="right"):
+                    st.badge(strategy, icon=":material/recommend:", color=s_color)
+
+            rec_items = rec_pack.get("items") or []
+            if rec_items:
+                with st.grid(2, gap="medium"):
+                    for item in rec_items:
+                        with st.container(border=True, height="stretch"):
+                            st.markdown(f"**{item.get('title', '')}**")
+                            tags_md = " ".join(
+                                f":gray-badge[{format_tag_cn_zyh(t)}]"
+                                for t in (item.get("tags") or [])[:3]
+                            )
+                            st.markdown(
+                                f"{format_source_badge_md_zyh(item.get('source', ''))} "
+                                f":yellow-badge[质量分 {item.get('quality_score', 0)}] {tags_md}"
+                            )
+                            st.caption(sanitize_resource_desc_zyh(str(item.get("description", "")), max_len=100))
+                            url = str(item.get("url", ""))
+                            if url.startswith(("http://", "https://")):
+                                st.link_button(
+                                    "访问学习资源",
+                                    url,
+                                    icon=":material/open_in_new:",
+                                    width="content",
+                                )
+            else:
+                st.caption("该学科暂无可推荐资源，可前往「多源资源库」检索 GitHub 或导入学习资料。")
+        else:
+            st.caption("连接本地数据库后将根据节点掌握度自动匹配入门或实战资源。")
+
+
 def render_dashboard_page_zyh(
     subject: str,
     nodes: list[dict[str, Any]],
@@ -484,61 +546,7 @@ def render_dashboard_page_zyh(
                 alt=f"{subject}近期自测正确率变化趋势图",
             )
 
-    with st.container(border=True):
-        st.markdown("##### :material/auto_awesome: 个性化学习资源推荐")
-        if nodes and db_connected:
-            default_idx = next((i for i, n in enumerate(nodes) if n.get("status") == "weak"), 0)
-            node_labels = [
-                f"{n.get('name', '')}（{format_node_status_zyh(n.get('status', ''))}）"
-                for n in nodes
-            ]
-            sel_col, badge_col = st.columns([3, 2], vertical_alignment="bottom")
-            with sel_col:
-                chosen_label = st.selectbox(
-                    "选择知识点查看对应推荐资源",
-                    node_labels,
-                    index=default_idx,
-                    key=f"dash_rec_node_{subject}",
-                )
-            chosen_node = nodes[node_labels.index(chosen_label)]
-            rec_pack = (
-                load_recommended_resources_zyh(chosen_node["id"], top_k=4)
-                if isinstance(chosen_node.get("id"), int)
-                else {"strategy": "巩固提升推荐", "items": []}
-            )
-            strategy = rec_pack.get("strategy", "巩固提升推荐")
-            s_color = "red" if "补弱" in strategy else ("green" if "进阶" in strategy else "blue")
-            with badge_col:
-                with st.container(horizontal=True, horizontal_alignment="right"):
-                    st.badge(strategy, icon=":material/recommend:", color=s_color)
-
-            rec_items = rec_pack.get("items") or []
-            if rec_items:
-                with st.grid(2, gap="medium"):
-                    for item in rec_items:
-                        with st.container(border=True, height="stretch"):
-                            st.markdown(f"**{item.get('title', '')}**")
-                            tags_md = " ".join(
-                                f":gray-badge[{format_tag_cn_zyh(t)}]"
-                                for t in (item.get("tags") or [])[:3]
-                            )
-                            st.markdown(
-                                f"{format_source_badge_md_zyh(item.get('source', ''))} "
-                                f":yellow-badge[质量分 {item.get('quality_score', 0)}] {tags_md}"
-                            )
-                            st.caption(sanitize_resource_desc_zyh(str(item.get("description", "")), max_len=100))
-                            url = str(item.get("url", ""))
-                            if url.startswith(("http://", "https://")):
-                                st.link_button(
-                                    "访问学习资源",
-                                    url,
-                                    icon=":material/open_in_new:",
-                                    width="content",
-                                )
-            else:
-                st.caption("该学科暂无可推荐资源，可前往「多源资源库」检索 GitHub 或导入学习资料。")
-        else:
-            st.caption("连接本地数据库后将根据节点掌握度自动匹配入门或实战资源。")
+    render_dashboard_recs_fragment_zyh(subject, nodes, db_connected)
 
     with st.container(border=True):
         st.markdown("##### :material/hub: 知识前置依赖拓扑图（DAG 实时学情）")

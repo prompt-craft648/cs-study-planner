@@ -23,6 +23,7 @@ from services.mock_provider import get_mock_sample_questions_zyh
 LOGGER = logging.getLogger(__name__)
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_ENV_PATH = os.path.join(PROJECT_ROOT, ".env")
+_ENV_CACHE: dict[tuple[str, int], dict[str, str]] = {}
 
 
 def mask_secret_zyh(secret: str) -> str:
@@ -36,7 +37,7 @@ def mask_secret_zyh(secret: str) -> str:
 
 
 def load_env_config_zyh(env_path: str = DEFAULT_ENV_PATH) -> dict[str, str]:
-    """安全读取环境变量及项目根目录 .env 文件中的 AI 与 GitHub 配置。"""
+    """安全读取环境变量及项目根目录 .env 文件中的 AI 与 GitHub 配置（带 mtime 缓存）。"""
     keys = ("AI_API_KEY", "AI_BASE_URL", "AI_MODEL", "GITHUB_TOKEN")
     config = {
         "AI_API_KEY": os.environ.get("AI_API_KEY", "").strip(),
@@ -47,16 +48,26 @@ def load_env_config_zyh(env_path: str = DEFAULT_ENV_PATH) -> dict[str, str]:
 
     try:
         if env_path and os.path.isfile(env_path):
-            with open(env_path, "r", encoding="utf-8-sig") as stream:
-                for raw_line in stream:
-                    line = raw_line.strip()
-                    if not line or line.startswith("#") or "=" not in line:
-                        continue
-                    k, v = line.split("=", 1)
-                    k = k.strip()
-                    v = v.strip().strip('"').strip("'")
-                    if k in keys and v and not os.environ.get(k):
-                        config[k] = v
+            mtime_ns = os.stat(env_path).st_mtime_ns
+            cache_key = (os.path.abspath(env_path), mtime_ns)
+            parsed_file = _ENV_CACHE.get(cache_key)
+            if parsed_file is None:
+                parsed_file = {}
+                with open(env_path, "r", encoding="utf-8-sig") as stream:
+                    for raw_line in stream:
+                        line = raw_line.strip()
+                        if not line or line.startswith("#") or "=" not in line:
+                            continue
+                        k, v = line.split("=", 1)
+                        k = k.strip()
+                        v = v.strip().strip('"').strip("'")
+                        if k in keys and v:
+                            parsed_file[k] = v
+                _ENV_CACHE.clear()
+                _ENV_CACHE[cache_key] = parsed_file
+            for k, v in parsed_file.items():
+                if not os.environ.get(k):
+                    config[k] = v
     except OSError as exc:
         LOGGER.warning("读取 .env 配置文件失败: %s", exc)
     return config

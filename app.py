@@ -21,7 +21,13 @@ from ui.export_view import check_backend_ready_zyh, render_export_settings_page_
 from ui.planner_view import render_planner_page_zyh
 from ui.quiz_view import render_quiz_page_zyh
 from ui.resources_view import render_resources_page_zyh
-from ui.styles import inject_custom_css_zyh, render_sidebar_brand_zyh
+from ui.styles import (
+    DEFAULT_THEME_PRESET,
+    format_theme_preset_label_zyh,
+    get_theme_preset_names_zyh,
+    inject_custom_css_zyh,
+    render_sidebar_brand_zyh,
+)
 
 NAV_PAGES = [
     "学情总览看板",
@@ -93,7 +99,17 @@ def render_sidebar_zyh(subjects: list[str], db_connected: bool) -> tuple[str, st
             key="sidebar_page",
         )
 
-        st.space("medium")
+        st.divider()
+        if "ui_theme_preset" not in st.session_state:
+            st.session_state["ui_theme_preset"] = DEFAULT_THEME_PRESET
+        st.selectbox(
+            "界面色调",
+            get_theme_preset_names_zyh(),
+            format_func=format_theme_preset_label_zyh,
+            key="ui_theme_preset",
+        )
+
+        st.space("small")
         backend_map = check_backend_ready_zyh()
         all_ready = db_connected and all(backend_map.values())
         with st.container(border=True):
@@ -116,9 +132,10 @@ def main_zyh() -> None:
         layout="wide",
         initial_sidebar_state="expanded",
     )
-    inject_custom_css_zyh()
     subjects, db_connected = init_session_state_zyh()
     subject, page = render_sidebar_zyh(subjects, db_connected)
+    # 在侧边栏读取 ui_theme_preset 后再注入样式，确保切换色调当次即时生效无延迟
+    inject_custom_css_zyh()
     daily_hours = float(st.session_state.get("daily_hours", 2.0))
 
     try:

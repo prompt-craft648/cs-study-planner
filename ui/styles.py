@@ -1,14 +1,15 @@
 # -*- coding: utf-8 -*-
 """
-现代学术学习工作台视觉组件、双模主题适配与文本清洗模块（赵殷昊维护）。
-自动感知 Streamlit 浅色（默认）/ 深色主题，提供清爽易读的页面顶栏、侧边栏品牌卡、
-中文枚举与标签翻译、GitHub 刷榜简介防乱码清洗。
+现代学术学习工作台视觉组件、多色调切换体系与文本清洗模块（赵殷昊维护）。
+内置 4 套高对比护眼浅色方案（晴空钴蓝 / 森系墨绿 / 暖纸书卷 / 极简紫韵），
+保证顶栏、侧边栏、画布、按钮与 4 张 ECharts 图表 100% 同步换肤，零对比度冲突。
 所有自定义函数严格以 _zyh 结尾。
 """
 
 from datetime import datetime
 from html import escape
 import re
+from typing import Any
 import streamlit as st
 
 from services.exporter import (
@@ -18,6 +19,67 @@ from services.exporter import (
     STATUS_CN_MAP,
     format_plan_reason_zyh,
 )
+
+DEFAULT_THEME_PRESET = "晴空钴蓝"
+
+THEME_PRESETS: dict[str, dict[str, Any]] = {
+    "晴空钴蓝": {
+        "label": "晴空钴蓝（经典学术）",
+        "accent": "#2563EB",
+        "accent_hover": "#1D4ED8",
+        "accent_soft": "#EFF6FF",
+        "accent_border": "#BFDBFE",
+        "accent_text": "#1D4ED8",
+        "app_bg": "#F8FAFC",
+        "sidebar_bg": "#F1F5F9",
+        "hero_bg": "linear-gradient(135deg, #FFFFFF 0%, #EFF6FF 100%)",
+        "hero_border": "#DBEAFE",
+        "chart_lines": ["#2563EB", "#DC2626", "#059669", "#D97706", "#7C3AED"],
+        "dag_learning": ("#EFF6FF", "#1D4ED8", "#2563EB"),
+    },
+    "森系墨绿": {
+        "label": "森系墨绿（护眼专注）",
+        "accent": "#059669",
+        "accent_hover": "#047857",
+        "accent_soft": "#ECFDF5",
+        "accent_border": "#A7F3D0",
+        "accent_text": "#047857",
+        "app_bg": "#F4FAF7",
+        "sidebar_bg": "#EAF4EF",
+        "hero_bg": "linear-gradient(135deg, #FFFFFF 0%, #ECFDF5 100%)",
+        "hero_border": "#D1FAE5",
+        "chart_lines": ["#059669", "#DC2626", "#0284C7", "#D97706", "#7C3AED"],
+        "dag_learning": ("#ECFDF5", "#047857", "#059669"),
+    },
+    "暖纸书卷": {
+        "label": "暖纸书卷（温和阅读）",
+        "accent": "#C2410C",
+        "accent_hover": "#9A3412",
+        "accent_soft": "#FFF7ED",
+        "accent_border": "#FED7AA",
+        "accent_text": "#9A3412",
+        "app_bg": "#FCFBF7",
+        "sidebar_bg": "#F5F0E6",
+        "hero_bg": "linear-gradient(135deg, #FFFFFF 0%, #FFF7ED 100%)",
+        "hero_border": "#FFEDD5",
+        "chart_lines": ["#C2410C", "#059669", "#2563EB", "#D97706", "#7C3AED"],
+        "dag_learning": ("#FFF7ED", "#9A3412", "#C2410C"),
+    },
+    "极简紫韵": {
+        "label": "极简紫韵（现代极客）",
+        "accent": "#6D28D9",
+        "accent_hover": "#5B21B6",
+        "accent_soft": "#F5F3FF",
+        "accent_border": "#DDD6FE",
+        "accent_text": "#5B21B6",
+        "app_bg": "#FAF9FF",
+        "sidebar_bg": "#F2EFFB",
+        "hero_bg": "linear-gradient(135deg, #FFFFFF 0%, #F5F3FF 100%)",
+        "hero_border": "#EDE9FE",
+        "chart_lines": ["#6D28D9", "#DC2626", "#059669", "#2563EB", "#D97706"],
+        "dag_learning": ("#F5F3FF", "#5B21B6", "#6D28D9"),
+    },
+}
 
 TAG_CN_MAP: dict[str, str] = {
     "tutorial": "教程",
@@ -36,56 +98,103 @@ TAG_CN_MAP: dict[str, str] = {
 }
 
 
-def is_dark_theme_zyh() -> bool:
-    """主题已锁定为浅色学术工作台，固定返回 False（避免首屏 st.context.theme 误判深色导致黑卡黑字）。"""
-    return False
+def get_theme_preset_names_zyh() -> list[str]:
+    """返回所有可选界面色调方案名称列表。"""
+    return list(THEME_PRESETS.keys())
+
+
+def format_theme_preset_label_zyh(preset_key: str) -> str:
+    """将色调方案键名格式化为带场景说明的中文选项标签。"""
+    preset = THEME_PRESETS.get(preset_key)
+    return str(preset["label"]) if preset else preset_key
+
+
+def get_active_theme_zyh() -> dict[str, Any]:
+    """读取当前会话选中的界面色调配置字典，默认返回晴空钴蓝。"""
+    try:
+        chosen = st.session_state.get("ui_theme_preset", DEFAULT_THEME_PRESET)
+    except Exception:
+        chosen = DEFAULT_THEME_PRESET
+    return THEME_PRESETS.get(str(chosen), THEME_PRESETS[DEFAULT_THEME_PRESET])
 
 
 def inject_custom_css_zyh() -> None:
-    """注入轻量双模适配样式：精致学习卡片层次、清晰禁用态与柔和悬停反馈。"""
-    dark = is_dark_theme_zyh()
-    hero_bg = (
-        "linear-gradient(135deg, #1E293B 0%, #0F172A 100%)"
-        if dark
-        else "linear-gradient(135deg, #FFFFFF 0%, #F1F5FF 100%)"
-    )
-    hero_border = "#334155" if dark else "#DBEAFE"
-    accent = "#3B82F6" if dark else "#2563EB"
-    title_col = "#F8FAFC" if dark else "#0F172A"
-    sub_col = "#94A3B8" if dark else "#475569"
-    pill_bg = "rgba(30, 41, 59, 0.85)" if dark else "#FFFFFF"
-    pill_border = "#334155" if dark else "#CBD5E1"
-    pill_text = "#E2E8F0" if dark else "#334155"
-    pill_hi_bg = "rgba(59, 130, 246, 0.16)" if dark else "#EFF6FF"
-    pill_hi_border = "rgba(96, 165, 250, 0.5)" if dark else "#BFDBFE"
-    pill_hi_text = "#93C5FD" if dark else "#1D4ED8"
-    brand_bg = "#162033" if dark else "#FFFFFF"
-    brand_border = "#334155" if dark else "#E2E8F0"
-    card_bg = "#1E293B" if dark else "#FFFFFF"
-    card_hover_border = "rgba(59, 130, 246, 0.55)" if dark else "#93C5FD"
-    card_shadow = "0 1px 3px rgba(0, 0, 0, 0.25)" if dark else "0 1px 3px rgba(15, 23, 42, 0.05)"
+    """根据当前所选色调注入统一浅色学术工作台样式（主按钮、画布、侧边栏、卡片与顶栏）。"""
+    t = get_active_theme_zyh()
+    accent = t["accent"]
+    accent_hover = t["accent_hover"]
+    accent_soft = t["accent_soft"]
+    accent_border = t["accent_border"]
+    accent_text = t["accent_text"]
+    app_bg = t["app_bg"]
+    sidebar_bg = t["sidebar_bg"]
+    hero_bg = t["hero_bg"]
+    hero_border = t["hero_border"]
 
     st.html(
         f"""
         <style>
-        /* 卡片清爽层级与微阴影 */
-        div[data-testid="stVerticalBlockBorderWrapper"] {{
-            background-color: {card_bg};
-            box-shadow: {card_shadow};
-            transition: border-color 0.16s ease, box-shadow 0.16s ease;
+        /* 画布与侧边栏色调同步 */
+        .stApp {{
+            background-color: {app_bg};
         }}
-        div[data-testid="stVerticalBlockBorderWrapper"]:hover {{
-            border-color: {card_hover_border} !important;
+        section[data-testid="stSidebar"] {{
+            background-color: {sidebar_bg};
         }}
 
-        /* Metric KPI 卡片精致留白与清晰对比 */
+        /* 可用态主按钮统一跟随当前色调，保持高对比纯白文字 */
+        button[kind="primary"]:not(:disabled),
+        button[data-testid="stBaseButton-primary"]:not(:disabled),
+        button[data-testid="stBaseButton-primaryFormSubmit"]:not(:disabled) {{
+            background-color: {accent} !important;
+            border-color: {accent} !important;
+            color: #FFFFFF !important;
+            font-weight: 600 !important;
+            transition: background-color 0.15s ease, box-shadow 0.15s ease !important;
+        }}
+        button[kind="primary"]:not(:disabled):hover,
+        button[data-testid="stBaseButton-primary"]:not(:disabled):hover,
+        button[data-testid="stBaseButton-primaryFormSubmit"]:not(:disabled):hover {{
+            background-color: {accent_hover} !important;
+            border-color: {accent_hover} !important;
+            box-shadow: 0 2px 10px rgba(15, 23, 42, 0.12) !important;
+        }}
+        button[kind="primary"]:not(:disabled) p,
+        button[data-testid="stBaseButton-primary"]:not(:disabled) p,
+        button[data-testid="stBaseButton-primaryFormSubmit"]:not(:disabled) p,
+        button[kind="primary"]:not(:disabled) span,
+        button[data-testid="stBaseButton-primary"]:not(:disabled) span,
+        button[data-testid="stBaseButton-primaryFormSubmit"]:not(:disabled) span {{
+            color: #FFFFFF !important;
+        }}
+
+        /* 次级按钮与链接按钮悬停色调呼应 */
+        button[kind="secondary"]:not(:disabled):hover,
+        button[data-testid="stBaseButton-secondary"]:not(:disabled):hover,
+        a[data-testid="stBaseLinkButton-secondary"]:hover {{
+            border-color: {accent} !important;
+            color: {accent_text} !important;
+            background-color: {accent_soft} !important;
+        }}
+
+        /* 卡片清爽层级与微阴影 */
+        div[data-testid="stVerticalBlockBorderWrapper"] {{
+            background-color: #FFFFFF;
+            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+            transition: border-color 0.15s ease, box-shadow 0.15s ease;
+        }}
+        div[data-testid="stVerticalBlockBorderWrapper"]:hover {{
+            border-color: {accent_border} !important;
+        }}
+
+        /* Metric KPI 卡片纯白底色与清晰层次 */
         div[data-testid="stMetric"] {{
-            background-color: {card_bg};
-            box-shadow: {card_shadow};
-            transition: border-color 0.16s ease;
+            background-color: #FFFFFF;
+            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+            transition: border-color 0.15s ease;
         }}
         div[data-testid="stMetric"]:hover {{
-            border-color: {card_hover_border} !important;
+            border-color: {accent_border} !important;
         }}
 
         /* 禁用按钮清晰置灰 */
@@ -94,10 +203,10 @@ def inject_custom_css_zyh() -> None:
             cursor: not-allowed !important;
         }}
 
-        /* 提升未勾选复选框与单选圆圈在纯白/深色卡片上的清晰度 */
+        /* 提升未勾选复选框与单选圆圈在纯白卡片上的清晰度 */
         label[data-baseweb="checkbox"]:has(input:not(:checked)) > span:first-child,
         label[data-baseweb="radio"]:has(input:not(:checked)) > div:first-child {{
-            border: 1.5px solid {"#64748B" if dark else "#94A3B8"} !important;
+            border: 1.5px solid #94A3B8 !important;
         }}
 
         /* 侧边栏导航项柔和悬停 */
@@ -107,10 +216,10 @@ def inject_custom_css_zyh() -> None:
             transition: background-color 0.14s ease;
         }}
         section[data-testid="stSidebar"] label[data-baseweb="radio"]:hover {{
-            background-color: {pill_hi_bg};
+            background-color: {accent_soft};
         }}
 
-        /* 页面顶部学习工作台横幅（紧凑克制、视觉重心清晰） */
+        /* 页面顶部学习工作台横幅 */
         .cs-hero {{
             background: {hero_bg};
             border: 1px solid {hero_border};
@@ -118,7 +227,7 @@ def inject_custom_css_zyh() -> None:
             border-radius: 10px;
             padding: 16px 20px;
             margin-bottom: 14px;
-            box-shadow: {card_shadow};
+            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
         }}
         .cs-hero-inner {{
             display: flex;
@@ -139,12 +248,12 @@ def inject_custom_css_zyh() -> None:
             font-size: 22px;
             font-weight: 700;
             line-height: 1.25;
-            color: {title_col};
+            color: #0F172A;
             margin: 0 0 4px 0;
         }}
         .cs-sub {{
             font-size: 13px;
-            color: {sub_col};
+            color: #475569;
             margin: 0;
         }}
         .cs-pills {{
@@ -158,26 +267,26 @@ def inject_custom_css_zyh() -> None:
             font-weight: 500;
             padding: 4px 10px;
             border-radius: 999px;
-            border: 1px solid {pill_border};
-            background: {pill_bg};
-            color: {pill_text};
+            border: 1px solid #CBD5E1;
+            background: #FFFFFF;
+            color: #334155;
         }}
         .cs-pill-primary {{
-            border-color: {pill_hi_border};
-            background: {pill_hi_bg};
-            color: {pill_hi_text};
+            border-color: {accent_border};
+            background: {accent_soft};
+            color: {accent_text};
             font-weight: 600;
         }}
 
         /* 侧边栏简洁品牌块 */
         .cs-brand {{
-            background: {brand_bg};
-            border: 1px solid {brand_border};
+            background: #FFFFFF;
+            border: 1px solid #E2E8F0;
             border-top: 3px solid {accent};
             border-radius: 10px;
             padding: 12px 14px;
             margin-bottom: 12px;
-            box-shadow: {card_shadow};
+            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
         }}
         .cs-brand-kicker {{
             font-size: 11px;
@@ -190,12 +299,12 @@ def inject_custom_css_zyh() -> None:
             font-size: 18px;
             font-weight: 800;
             letter-spacing: 0.02em;
-            color: {title_col};
+            color: #0F172A;
             line-height: 1.2;
         }}
         .cs-brand-tag {{
             font-size: 12px;
-            color: {sub_col};
+            color: #475569;
             margin-top: 3px;
         }}
         </style>
@@ -315,7 +424,7 @@ def render_page_header_zyh(
     icon: str,
     badges: list[tuple[str, str, str]] | None = None,
 ) -> None:
-    """渲染清爽紧凑的双模学习工作台页面顶栏。"""
+    """渲染清爽紧凑的现代学术工作台页面顶栏。"""
     code_map = {
         ":material/dashboard:": "学情总览 · OVERVIEW",
         ":material/explore:": "资源探索 · RESOURCES",

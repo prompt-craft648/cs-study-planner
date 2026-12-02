@@ -76,6 +76,8 @@ from ui.styles import (
     format_datetime_cn_zyh,
     format_plan_reason_zyh,
     format_tag_cn_zyh,
+    format_theme_preset_label_zyh,
+    get_theme_preset_names_zyh,
     is_seed_disclaimer_note_zyh,
     sanitize_badge_text_zyh,
     sanitize_resource_desc_zyh,
@@ -172,6 +174,8 @@ def test_invalid_inputs_stress_zyh(tmp_db: str) -> None:
     assert len(sanitize_resource_desc_zyh("测试简介" * 200)) <= 165
     assert "[" not in sanitize_badge_text_zyh("bad[tag]:name")
     assert format_tag_cn_zyh("tutorial") == "教程"
+    presets = get_theme_preset_names_zyh()
+    assert len(presets) == 4 and all(format_theme_preset_label_zyh(p) for p in presets)
     assert "调整每日学时" in format_plan_reason_zyh("触发：hours_changed")
     assert format_datetime_cn_zyh("2026-12-01T19:33:12") == "12月01日 19:33"
     assert is_seed_disclaimer_note_zyh("人工精选静态导航；stars 非实时统计") is True

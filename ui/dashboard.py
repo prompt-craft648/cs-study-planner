@@ -23,51 +23,31 @@ from ui.styles import (
     format_node_status_zyh,
     format_source_badge_md_zyh,
     format_tag_cn_zyh,
-    is_dark_theme_zyh,
+    get_active_theme_zyh,
     render_page_header_zyh,
     sanitize_resource_desc_zyh,
 )
 
 
 def get_chart_palette_zyh() -> dict[str, Any]:
-    """根据当前浅色/深色主题返回统一的学术图表调色板与坐标轴颜色。"""
-    dark = is_dark_theme_zyh()
-    if dark:
-        return {
-            "text": "#E2E8F0",
-            "muted": "#94A3B8",
-            "axis": "#334155",
-            "grid": "#1E293B",
-            "pie_border": "#0F172A",
-            "primary": "#3B82F6",
-            "mastered": "#10B981",
-            "learning": "#3B82F6",
-            "weak": "#F43F5E",
-            "pending": "#475569",
-            "lines": ["#3B82F6", "#F43F5E", "#10B981", "#F59E0B", "#A78BFA"],
-            "dag": {
-                "mastered": ("#065F46", "#ECFDF5", "#10B981"),
-                "learning": ("#1E40AF", "#EFF6FF", "#3B82F6"),
-                "weak": ("#9F1239", "#FFF1F2", "#F43F5E"),
-                "pending": ("#1E293B", "#CBD5E1", "#475569"),
-            },
-            "edge": "#64748B",
-        }
+    """根据当前选中的界面色调返回统一的学术图表调色板与坐标轴颜色。"""
+    t = get_active_theme_zyh()
+    accent = t["accent"]
     return {
         "text": "#0F172A",
         "muted": "#64748B",
         "axis": "#CBD5E1",
         "grid": "#E2E8F0",
         "pie_border": "#FFFFFF",
-        "primary": "#2563EB",
+        "primary": accent,
         "mastered": "#059669",
-        "learning": "#2563EB",
+        "learning": accent,
         "weak": "#DC2626",
         "pending": "#CBD5E1",
-        "lines": ["#2563EB", "#DC2626", "#059669", "#D97706", "#7C3AED"],
+        "lines": list(t["chart_lines"]),
         "dag": {
             "mastered": ("#ECFDF5", "#065F46", "#10B981"),
-            "learning": ("#EFF6FF", "#1D4ED8", "#2563EB"),
+            "learning": t["dag_learning"],
             "weak": ("#FEF2F2", "#B91C1C", "#EF4444"),
             "pending": ("#F8FAFC", "#475569", "#CBD5E1"),
         },

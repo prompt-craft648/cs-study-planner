@@ -128,7 +128,7 @@ def render_planner_timeline_fragment_zyh(subject: str, daily_hours: float) -> No
                 node_name = str(task.get("node_name", ""))
                 t_type = str(task.get("task_type", "learn"))
                 is_task_overdue = (not old_done) and (plan_date < today_iso)
-                chk_key = f"task_done_{subject}_{task_id}_{idx}"
+                chk_key = f"task_done_{subject}_{task_id}" if isinstance(task_id, int) else f"task_done_{subject}_tmp_{idx}"
 
                 clean_reason = format_plan_reason_zyh(str(task.get("reason", "")))
                 if {"review", "learn"} <= node_task_types.get(node_name, set()):
@@ -283,16 +283,14 @@ def render_planner_page_zyh(
         with ctrl_manage:
             can_delete = bool(all_subjects and len(all_subjects) > 1)
             with st.popover("删除学科", icon=":material/delete_outline:", width="stretch"):
-                st.caption(f"危险操作：将级联删除《{subject}》的全部知识点、日程与测验记录。")
                 if can_delete:
-                    confirm_del = st.checkbox(
-                        "我已知晓并确认删除",
-                        key=f"del_subj_chk_{subject}",
+                    st.warning(
+                        f"危险操作：将永久删除《{subject}》的全部知识点、日程与测验记录，且不可撤销。",
+                        icon=":material/warning:",
                     )
                     if st.button(
-                        "确认删除该学科",
+                        f"确认永久删除《{subject}》",
                         type="primary",
-                        disabled=not confirm_del,
                         key=f"del_subj_btn_{subject}",
                         width="stretch",
                     ):

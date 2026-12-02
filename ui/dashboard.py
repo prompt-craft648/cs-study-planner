@@ -501,6 +501,7 @@ def render_dashboard_page_zyh(
                     key=f"dash_cta_quiz_{subject}",
                 ):
                     st.session_state["pending_quiz_node"] = target_name
+                    st.session_state["pending_quiz_view"] = "在线自测"
                     st.session_state["pending_switch_page"] = "AI 刷题与错题本"
                     st.rerun()
         with act_btn2:

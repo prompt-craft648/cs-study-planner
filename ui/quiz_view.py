@@ -44,7 +44,7 @@ def render_quiz_result_panel_zyh(result_pack: dict[str, Any]) -> None:
     )
     if after:
         if after.get("status") == "weak":
-            st.error(hint, title="复习计划已更新", icon=":material/warning:")
+            st.warning(hint, title="复习计划已更新", icon=":material/healing:")
         elif after.get("status") == "mastered":
             st.success(hint, title="复习计划已更新", icon=":material/emoji_events:")
         else:
@@ -244,6 +244,8 @@ def render_quiz_page_zyh(
                         )
                         st.session_state["generated_quizzes"][quiz_cache_key] = q_pack
                         st.session_state["last_quiz_results"].pop(quiz_cache_key, None)
+                        ver_map = st.session_state.setdefault("quiz_gen_version", {})
+                        ver_map[quiz_cache_key] = int(ver_map.get(quiz_cache_key, 0)) + 1
 
             if quiz_cache_key in st.session_state["generated_quizzes"]:
                 pack = st.session_state["generated_quizzes"][quiz_cache_key]
@@ -260,7 +262,8 @@ def render_quiz_page_zyh(
                 questions = get_mock_sample_questions_zyh(selected_name, subject=subject)
                 st.caption("当前展示本节精选专业练习题（提交答卷后显示逐题解析）；也可点击右侧让 AI 另出新题。")
 
-        with st.form(key=f"quiz_form_{subject}_{selected_name}"):
+        gen_ver = int(st.session_state.get("quiz_gen_version", {}).get(quiz_cache_key, 0))
+        with st.form(key=f"quiz_form_{subject}_{selected_name}_v{gen_ver}"):
             user_answers: dict[int, str | None] = {}
             for q in questions:
                 with st.container(border=True):
@@ -269,7 +272,7 @@ def render_quiz_page_zyh(
                         f"选择第 {q['id']} 题答案",
                         q["options"],
                         index=None,
-                        key=f"q_opt_{subject}_{selected_name}_{q['id']}",
+                        key=f"q_opt_{subject}_{selected_name}_v{gen_ver}_{q['id']}",
                         label_visibility="collapsed",
                     )
             submitted = st.form_submit_button(

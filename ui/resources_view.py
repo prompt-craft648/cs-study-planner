@@ -133,6 +133,13 @@ def render_resource_card_fragment_zyh(
                 width="stretch",
             ):
                 if db_connected and isinstance(res_id, int) and persist_resource_note_zyh(res_id, new_status, new_note):
+                    # 同步更新内存中的搜索结果缓存，防止切筛选时读回旧状态/旧笔记
+                    search_cache = st.session_state.get("last_search_pack")
+                    if isinstance(search_cache, dict):
+                        for cached_row in (search_cache.get("pack") or {}).get("items") or []:
+                            if cached_row.get("id") == res_id:
+                                cached_row["status"] = new_status
+                                cached_row["notes"] = new_note
                     st.toast("状态与笔记已保存！", icon=":material/check_circle:")
                 else:
                     st.toast("当前为临时或模拟资源，未写入数据库。", icon=":material/info:")

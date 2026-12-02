@@ -94,9 +94,9 @@ def build_plan_lz(subject, daily_hours, start_date, db_path, trigger_reason):
             for node, task_type, hours, priority, earliest, reason in jobs:
                 if not validate_number_lz(hours, 0.001, 10000):
                     raise ValueError('节点预计学时无效')
-                cursor_date = max(cursor_date, earliest)
+                cursor_date = earliest
                 # 同名节点的复习和补弱也有先后约束；依赖完成后才开始新学。
-                if task_type == 'learn':
+                if task_type in ('learn', 'remedial'):
                     for prerequisite in node['prerequisites']:
                         if prerequisite in finish:
                             cursor_date = max(cursor_date, finish[prerequisite])

@@ -99,8 +99,8 @@ def cached_resources_lz(keyword, limit, db_path):
     return merge_resources_lz(selected, limit)
 
 
-def fetch_live_lz(keyword, limit, token, db_path):
-    """共享检索实现，保证自定义数据库路径不会写入默认数据库。"""
+def fetch_live_lz(keyword, limit, token, db_path, subject=''):
+    """共享检索实现；subject 仅指定实时结果入库归属，留空使用关键词。"""
     limit = normalize_limit_lz(limit)
     if not isinstance(keyword, str) or not keyword.strip():
         return {'ok': False, 'source_mode': 'cache', 'message': '请输入搜索关键词', 'items': []}
@@ -131,7 +131,7 @@ def fetch_live_lz(keyword, limit, token, db_path):
             tags = raw.get('topics') or []
             tags = [tag for tag in tags if isinstance(tag, str)] if isinstance(tags, list) else []
             items.append({'title': str(raw.get('full_name') or raw['name']), 'url': raw['html_url'],
-                          'source': 'github', 'subject': keyword, 'description': str(raw.get('description') or ''),
+                          'source': 'github', 'subject': subject.strip() if isinstance(subject, str) and subject.strip() else keyword, 'description': str(raw.get('description') or ''),
                           'stars': max(0, int(raw.get('stargazers_count') or 0)),
                           'language': str(raw.get('language') or ''), 'difficulty': 'beginner'
                           if any(tag in tags for tag in ('tutorial', 'beginner', 'guide')) else 'intermediate',
@@ -157,19 +157,19 @@ def fetch_live_lz(keyword, limit, token, db_path):
                 'items': items}
 
 
-def fetch_github_resources_lz(keyword, limit=12, token=''):
-    """按契约搜索 GitHub；超时、限流与缺少依赖时自动使用本地缓存。"""
-    return fetch_live_lz(keyword, limit, token, DEFAULT_DB)
+def fetch_github_resources_lz(keyword, limit=12, token='', subject=''):
+    """搜索 GitHub；可选 subject 指定学科，旧调用兼容，联网失败使用缓存。"""
+    return fetch_live_lz(keyword, limit, token, DEFAULT_DB, subject=subject)
 
 
-def search_all_resources_lz(keyword, limit=15, prefer_live=True, db_path=DEFAULT_DB):
-    """聚合 GitHub、精选资源和用户笔记，按 URL 去重及质量分排序。"""
+def search_all_resources_lz(keyword, limit=15, prefer_live=True, db_path=DEFAULT_DB, subject=''):
+    """聚合并去重排序；可选 subject 控制实时入库归属，不限制跨学科搜索。"""
     if not isinstance(keyword, str) or not keyword.strip():
         return {'ok': False, 'source_mode': 'cache', 'message': '请输入搜索关键词', 'items': []}
     limit = normalize_limit_lz(limit, 15)
     keyword = keyword.strip()
     local = cached_resources_lz(keyword, limit, db_path)
-    result = fetch_live_lz(keyword, limit, '', db_path) if prefer_live else {
+    result = fetch_live_lz(keyword, limit, '', db_path, subject=subject) if prefer_live else {
         'ok': bool(local), 'source_mode': 'cache', 'message': '使用本地资源', 'items': []}
     result['items'] = merge_resources_lz(result['items'] + local, limit)
     result['ok'] = bool(result['items']) or result['ok']

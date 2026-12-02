@@ -48,7 +48,12 @@ def test_database_lz(db_path):
         assert len(selected) == 7
         names = {node['name'] for node in selected}
         assert all(set(node['prerequisites']) <= names for node in selected)
-    assert len(get_resources_lz(db_path=db_path)) == 9
+    assert len(get_resources_lz(db_path=db_path)) == 18
+    for subject in ('Python核心', '数据结构', 'MySQL'):
+        resources = get_resources_lz(subject=subject, db_path=db_path)
+        assert len(resources) == 6
+        assert any(r['difficulty'] == 'beginner' and 'guide' in r['tags'] for r in resources)
+        assert any(r['difficulty'] in ('intermediate','advanced') and 'project' in r['tags'] for r in resources)
     assert len(get_quiz_history_lz(db_path=db_path)) == 9
     assert init_db_lz(db_path)
     assert all(value == 0 for value in seed_demo_data_lz(db_path).values())
@@ -132,7 +137,7 @@ def test_conventions_lz():
                     modules = [name.name for name in node.names] if isinstance(node, ast.Import) else [node.module or '']
                     assert all('streamlit' not in module for module in modules)
     with open(os.path.join(root, 'data', 'seed_resources.json'), encoding='utf-8') as stream:
-        assert len(json.load(stream)) == 9
+        assert len(json.load(stream)) == 18
 
 
 def main_lz():
@@ -148,6 +153,7 @@ def main_lz():
         test_boundaries_lz(db_path, directory)
         test_fetcher_lz(db_path)
         test_algorithms_lz(db_path)
+        test_optimizations_lz(db_path)
     print('M1/M2/M3 全量自测通过。')
 
 
@@ -274,6 +280,49 @@ def test_algorithms_lz(db_path):
                                            'prerequisites': ['基础']}], db_path)
     foundation = replan_dynamic_lz('前置补弱测试', 1, start_date=start, db_path=db_path)
     assert [task['node_name'] for task in foundation['tasks']] == ['基础', '薄弱']
+
+
+def test_optimizations_lz(db_path):
+    """验证回填当日空闲学时、跨日薄弱依赖及可选学科归属兼容性。"""
+    from core.planner import replan_dynamic_lz
+    from core import fetcher
+    from datetime import date, timedelta
+    start = date.today().isoformat()
+    tomorrow = (date.today() + timedelta(days=1)).isoformat()
+    save_knowledge_nodes_lz('预算回填', [
+        {'name': '薄弱前置', 'status': 'weak', 'estimated_hours': 3},
+        {'name': '独立新学', 'estimated_hours': 1},
+        {'name': '依赖后继', 'prerequisites': ['薄弱前置'], 'estimated_hours': 1},
+        {'name': '间接后继', 'prerequisites': ['依赖后继'], 'estimated_hours': 1}], db_path)
+    result = replan_dynamic_lz('预算回填', 2, start_date=start, db_path=db_path)
+    assert result['ok']
+    tasks = result['tasks']
+    assert next(t for t in tasks if t['node_name'] == '独立新学')['plan_date'] == start
+    remedial = [t for t in tasks if t['node_name'] == '薄弱前置']
+    assert remedial[0]['plan_date'] == tomorrow
+    finish = max(t['plan_date'] for t in remedial)
+    assert all(t['plan_date'] >= finish for t in tasks if t['node_name'] == '依赖后继')
+    direct_finish = max(t['plan_date'] for t in tasks if t['node_name'] == '依赖后继')
+    assert all(t['plan_date'] >= direct_finish for t in tasks if t['node_name'] == '间接后继')
+    totals = {}
+    for task in tasks:
+        totals[task['plan_date']] = totals.get(task['plan_date'], 0) + task['allocated_hours']
+    assert all(hours <= 2 + 1e-8 for hours in totals.values())
+    raw = {'name': 'subject-probe', 'html_url': 'https://github.com/example/subject-probe',
+           'description': 'subject probe', 'stargazers_count': 10}
+    response = Mock(status_code=200)
+    response.json.return_value = {'items': [raw]}
+    with patch.object(fetcher.requests, 'get', return_value=response):
+        result = fetcher.search_all_resources_lz('subject probe', db_path=db_path, subject='Python核心')
+        row = next(r for r in result['items'] if r['url'] == raw['html_url'])
+        assert row['subject'] == 'Python核心' and isinstance(row['id'], int)
+        assert any(r['url'] == raw['html_url'] for r in get_resources_lz('Python核心', db_path=db_path))
+        raw['html_url'] += '-legacy'
+        legacy = fetcher.search_all_resources_lz('legacy probe', 15, True, db_path)
+        assert next(r for r in legacy['items'] if r['url'] == raw['html_url'])['subject'] == 'legacy probe'
+        with patch.object(fetcher, 'DEFAULT_DB', db_path):
+            direct = fetcher.fetch_github_resources_lz('subject probe', 3, '', subject='MySQL')
+        assert next(r for r in direct['items'] if r['url'] == raw['html_url'])['subject'] == 'MySQL'
 
 
 if __name__ == '__main__':

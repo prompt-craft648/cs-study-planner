@@ -37,11 +37,8 @@ TAG_CN_MAP: dict[str, str] = {
 
 
 def is_dark_theme_zyh() -> bool:
-    """安全检测当前是否处于深色主题，便于 HTML 卡片与 ECharts 图表自动适配配色。"""
-    try:
-        return getattr(st.context.theme, "type", "light") == "dark"
-    except Exception:
-        return False
+    """主题已锁定为浅色学术工作台，固定返回 False（避免首屏 st.context.theme 误判深色导致黑卡黑字）。"""
+    return False
 
 
 def inject_custom_css_zyh() -> None:

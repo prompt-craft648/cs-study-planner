@@ -1,68 +1,68 @@
-# CS-Planner —— LN4 碳纤维暗黑 × 荧光青柠高定视觉主题（赵殷昊维护）
-# 灵感源自 landonorris.com（OFF+BRAND / Awwwards SOTY）：深炭黑基底 + 荧光青柠点睛 + 高对比度工业排版
-# 采用纯本地系统字体族（sans-serif / monospace），避免国内或离线教室网络加载外链字体阻塞首屏
+# CS-Planner —— 现代学术工科学习工作台浅色主题（赵殷昊维护）
+# 采用 Notion × Linear 清透护眼学术风（#F8FAFC 画布 + #FFFFFF 纯白卡片 + #2563EB 工程钴蓝）
+# 适合长时间刷题阅读与明亮教室投影答辩；纯本地字体族，零外链依赖，断网秒开
 
 [client]
 toolbarMode = "minimal"
 
 [theme]
-base = "dark"
+base = "light"
 showSidebarBorder = true
 showWidgetBorder = true
-baseRadius = "6px"
-buttonRadius = "4px"
+baseRadius = "10px"
+buttonRadius = "8px"
 font = "sans-serif"
 headingFont = "sans-serif"
 codeFont = "monospace"
 baseFontSize = 14
 baseFontWeight = 400
 codeFontSize = "13px"
-headingFontSizes = ["30px", "22px", "18px", "15px", "14px", "13px"]
+headingFontSizes = ["28px", "21px", "17px", "15px", "14px", "13px"]
 headingFontWeights = [700, 700, 600, 600, 600, 500]
-metricValueFontSize = "30px"
+metricValueFontSize = "28px"
 metricValueFontWeight = 700
 linkUnderline = false
-paddingTop = "1.2rem"
-paddingBottom = "3rem"
+paddingTop = "1rem"
+paddingBottom = "2.5rem"
 
-primaryColor = "#D2FF00"
-backgroundColor = "#111112"
-secondaryBackgroundColor = "#1A1B19"
-textColor = "#F4F5F0"
-linkColor = "#D2FF00"
-borderColor = "#2E302B"
-codeBackgroundColor = "#1E201C"
-codeTextColor = "#D2FF00"
+primaryColor = "#2563EB"
+backgroundColor = "#F8FAFC"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#0F172A"
+linkColor = "#2563EB"
+borderColor = "#E2E8F0"
+codeBackgroundColor = "#EFF6FF"
+codeTextColor = "#1D4ED8"
 
-greenColor = "#00F0B5"
-redColor = "#FF3B5C"
-yellowColor = "#D2FF00"
-orangeColor = "#FF8A00"
-blueColor = "#38BDF8"
-violetColor = "#C084FC"
-grayColor = "#989B92"
+greenColor = "#059669"
+redColor = "#DC2626"
+yellowColor = "#D97706"
+orangeColor = "#EA580C"
+blueColor = "#2563EB"
+violetColor = "#7C3AED"
+grayColor = "#64748B"
 
 chartCategoricalColors = [
-    "#D2FF00",
-    "#00F0B5",
-    "#FF3B5C",
-    "#38BDF8",
-    "#FF8A00",
-    "#C084FC",
-    "#989B92",
+    "#2563EB",
+    "#059669",
+    "#DC2626",
+    "#D97706",
+    "#7C3AED",
+    "#0891B2",
+    "#64748B",
 ]
-dataframeBorderColor = "#2E302B"
-dataframeHeaderBackgroundColor = "#1A1B19"
-dataframeHeaderTextColor = "#D2FF00"
+dataframeBorderColor = "#E2E8F0"
+dataframeHeaderBackgroundColor = "#F1F5F9"
+dataframeHeaderTextColor = "#0F172A"
 
 [theme.sidebar]
-backgroundColor = "#0B0B0C"
-secondaryBackgroundColor = "#161715"
-textColor = "#F4F5F0"
-borderColor = "#242621"
-primaryColor = "#D2FF00"
-linkColor = "#D2FF00"
-codeBackgroundColor = "#1C1E1A"
-codeTextColor = "#D2FF00"
-paddingTop = "1rem"
+backgroundColor = "#F1F5F9"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#0F172A"
+borderColor = "#E2E8F0"
+primaryColor = "#2563EB"
+linkColor = "#2563EB"
+codeBackgroundColor = "#E2E8F0"
+codeTextColor = "#1D4ED8"
+paddingTop = "0.9rem"
 paddingBottom = "1.5rem"

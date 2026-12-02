@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 工科多源学习资源与动态规划助手 —— Streamlit 主入口（赵殷昊维护）。
-采用单次冷启动数据库初始化、按页面按需查询（Lazy Loading）与跨页快捷跳转，确保极致流畅。
+采用浅/深双模现代学术工作台体系、单次冷启动初始化、按页按需加载与侧边栏实时进度反馈。
 """
 
 import os
@@ -42,14 +42,12 @@ def init_session_state_zyh() -> tuple[list[str], bool]:
     if "daily_hours" not in st.session_state:
         st.session_state["daily_hours"] = 2.0
 
-    # 处理新学科自动切换或删除后回落
     pending_subj = st.session_state.pop("pending_switch_subject", None)
     if pending_subj and pending_subj in subjects:
         st.session_state["sidebar_subject"] = pending_subj
     elif st.session_state.get("sidebar_subject") not in subjects and subjects:
         st.session_state["sidebar_subject"] = subjects[0]
 
-    # 处理看板/错题本触发的跨页快捷跳转
     pending_page = st.session_state.pop("pending_switch_page", None)
     if pending_page and pending_page in NAV_PAGES:
         st.session_state["sidebar_page"] = pending_page
@@ -70,7 +68,7 @@ def format_nav_label_zyh(page_key: str) -> str:
 
 
 def render_sidebar_zyh(subjects: list[str], db_connected: bool) -> tuple[str, str]:
-    """渲染侧边栏学科切换、功能导航与简洁运行状态栏。"""
+    """渲染侧边栏学科切换、迷你掌握进度条、功能导航与简洁状态栏。"""
     with st.sidebar:
         render_sidebar_brand_zyh()
 
@@ -80,6 +78,14 @@ def render_sidebar_zyh(subjects: list[str], db_connected: bool) -> tuple[str, st
             key="sidebar_subject",
         )
 
+        # 基于缓存的学科迷你掌握进度（0.01ms 内存命中，随时感知学习推进度）
+        subj_nodes = load_nodes_zyh(subject)
+        total_n = len(subj_nodes)
+        mastered_n = sum(1 for n in subj_nodes if n.get("status") == "mastered")
+        pct = mastered_n / total_n if total_n else 0.0
+        st.progress(pct, text=f"已掌握 {mastered_n}/{total_n} 个知识点（{int(pct * 100)}%）")
+
+        st.divider()
         page = st.radio(
             "功能模块",
             NAV_PAGES,
@@ -97,7 +103,7 @@ def render_sidebar_zyh(subjects: list[str], db_connected: bool) -> tuple[str, st
                 st.badge("数据库已连接", icon=":material/database:", color="blue")
             else:
                 st.badge("离线演示模式", icon=":material/cloud_off:", color="orange")
-            st.caption("遗忘曲线 · 动态排程 · AI 助学")
+            st.caption("遗忘曲线 · 拓扑排程 · AI 助学")
             st.caption("v1.0 · 赵殷昊 / 李政")
     return subject, page
 
@@ -105,8 +111,8 @@ def render_sidebar_zyh(subjects: list[str], db_connected: bool) -> tuple[str, st
 def main_zyh() -> None:
     """应用主入口函数：按当前激活页面按需加载数据，消除冗余跨表查询。"""
     st.set_page_config(
-        page_title="CS-Planner · 工科动态学习规划引擎",
-        page_icon=":material/bolt:",
+        page_title="CS-Planner · 工科动态学习规划助手",
+        page_icon=":material/school:",
         layout="wide",
         initial_sidebar_state="expanded",
     )

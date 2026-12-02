@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """
-LN4 先锋暗黑 × 荧光青柠视觉组件、排版清洗与状态标签模块（赵殷昊维护）。
-灵感源自 landonorris.com：深炭黑碳纤维基底、#D2FF00 荧光青柠高能点睛、
-纯本地无衬线与等宽字体栈（零外链依赖，断网秒开）、高对比度交互态与中文化文案格式化。
+现代学术学习工作台视觉组件、双模主题适配与文本清洗模块（赵殷昊维护）。
+自动感知 Streamlit 浅色（默认）/ 深色主题，提供清爽易读的页面顶栏、侧边栏品牌卡、
+中文枚举与标签翻译、GitHub 刷榜简介防乱码清洗。
 所有自定义函数严格以 _zyh 结尾。
 """
 
@@ -36,248 +36,184 @@ TAG_CN_MAP: dict[str, str] = {
 }
 
 
+def is_dark_theme_zyh() -> bool:
+    """安全检测当前是否处于深色主题，便于 HTML 卡片与 ECharts 图表自动适配配色。"""
+    try:
+        return getattr(st.context.theme, "type", "light") == "dark"
+    except Exception:
+        return False
+
+
 def inject_custom_css_zyh() -> None:
-    """注入 LN4 高对比度主按钮、禁用态置灰、清晰暗色控件边框与微光卡片动效。"""
+    """注入轻量双模适配样式：精致学习卡片层次、清晰禁用态与柔和悬停反馈。"""
+    dark = is_dark_theme_zyh()
+    hero_bg = (
+        "linear-gradient(135deg, #1E293B 0%, #0F172A 100%)"
+        if dark
+        else "linear-gradient(135deg, #FFFFFF 0%, #F1F5FF 100%)"
+    )
+    hero_border = "#334155" if dark else "#DBEAFE"
+    accent = "#3B82F6" if dark else "#2563EB"
+    title_col = "#F8FAFC" if dark else "#0F172A"
+    sub_col = "#94A3B8" if dark else "#475569"
+    pill_bg = "rgba(30, 41, 59, 0.85)" if dark else "#FFFFFF"
+    pill_border = "#334155" if dark else "#CBD5E1"
+    pill_text = "#E2E8F0" if dark else "#334155"
+    pill_hi_bg = "rgba(59, 130, 246, 0.16)" if dark else "#EFF6FF"
+    pill_hi_border = "rgba(96, 165, 250, 0.5)" if dark else "#BFDBFE"
+    pill_hi_text = "#93C5FD" if dark else "#1D4ED8"
+    brand_bg = "#162033" if dark else "#FFFFFF"
+    brand_border = "#334155" if dark else "#E2E8F0"
+    card_bg = "#1E293B" if dark else "#FFFFFF"
+    card_hover_border = "rgba(59, 130, 246, 0.55)" if dark else "#93C5FD"
+    card_shadow = "0 1px 3px rgba(0, 0, 0, 0.25)" if dark else "0 1px 3px rgba(15, 23, 42, 0.05)"
+
     st.html(
-        """
+        f"""
         <style>
-        /* 仅对可用态主按钮应用荧光青柠底配深炭黑粗字 */
-        button[kind="primary"]:not(:disabled),
-        button[data-testid="stBaseButton-primary"]:not(:disabled),
-        button[data-testid="stBaseButton-primaryFormSubmit"]:not(:disabled) {
-            background-color: #D2FF00 !important;
-            color: #111112 !important;
-            border: 1px solid #D2FF00 !important;
-            font-weight: 700 !important;
-            letter-spacing: 0.02em !important;
-            transition: transform 0.16s ease, box-shadow 0.2s ease, background-color 0.16s ease !important;
-        }
-        button[kind="primary"]:not(:disabled):hover,
-        button[data-testid="stBaseButton-primary"]:not(:disabled):hover,
-        button[data-testid="stBaseButton-primaryFormSubmit"]:not(:disabled):hover {
-            background-color: #E2FF4D !important;
-            color: #09090A !important;
-            box-shadow: 0 0 18px rgba(210, 255, 0, 0.34) !important;
-            transform: translateY(-1px) !important;
-        }
-        button[kind="primary"]:not(:disabled) p,
-        button[data-testid="stBaseButton-primary"]:not(:disabled) p,
-        button[data-testid="stBaseButton-primaryFormSubmit"]:not(:disabled) p,
-        button[kind="primary"]:not(:disabled) span,
-        button[data-testid="stBaseButton-primary"]:not(:disabled) span,
-        button[data-testid="stBaseButton-primaryFormSubmit"]:not(:disabled) span {
-            color: #111112 !important;
-            font-weight: 700 !important;
-        }
+        /* 卡片清爽层级与微阴影 */
+        div[data-testid="stVerticalBlockBorderWrapper"] {{
+            background-color: {card_bg};
+            box-shadow: {card_shadow};
+            transition: border-color 0.16s ease, box-shadow 0.16s ease;
+        }}
+        div[data-testid="stVerticalBlockBorderWrapper"]:hover {{
+            border-color: {card_hover_border} !important;
+        }}
 
-        /* 禁用按钮明确置灰，防止误以为可点击 */
-        button:disabled,
-        button[data-testid="stBaseButton-primary"]:disabled,
-        button[data-testid="stBaseButton-secondary"]:disabled {
-            background-color: #20221E !important;
-            color: #6B6F66 !important;
-            border: 1px solid #2E302B !important;
-            box-shadow: none !important;
-            transform: none !important;
-            opacity: 0.55 !important;
+        /* Metric KPI 卡片精致留白与清晰对比 */
+        div[data-testid="stMetric"] {{
+            background-color: {card_bg};
+            box-shadow: {card_shadow};
+            transition: border-color 0.16s ease;
+        }}
+        div[data-testid="stMetric"]:hover {{
+            border-color: {card_hover_border} !important;
+        }}
+
+        /* 禁用按钮清晰置灰 */
+        button:disabled {{
+            opacity: 0.48 !important;
             cursor: not-allowed !important;
-        }
-        button:disabled p,
-        button:disabled span {
-            color: #6B6F66 !important;
-            font-weight: 500 !important;
-        }
+        }}
 
-        /* 次级按钮与链接按钮暗色工业质感 + 荧光青柠悬停边 */
-        button[kind="secondary"]:not(:disabled),
-        button[data-testid="stBaseButton-secondary"]:not(:disabled),
-        a[data-testid="stBaseLinkButton-secondary"] {
-            border-color: #353831 !important;
-            transition: border-color 0.18s ease, box-shadow 0.18s ease !important;
-        }
-        button[kind="secondary"]:not(:disabled):hover,
-        button[data-testid="stBaseButton-secondary"]:not(:disabled):hover,
-        a[data-testid="stBaseLinkButton-secondary"]:hover {
-            border-color: #D2FF00 !important;
-            color: #D2FF00 !important;
-            box-shadow: 0 0 12px rgba(210, 255, 0, 0.16) !important;
-        }
-
-        /* 提升深色背景下未勾选复选框与单选圆圈的边框可见度 */
+        /* 提升未勾选复选框与单选圆圈在纯白/深色卡片上的清晰度 */
         label[data-baseweb="checkbox"]:has(input:not(:checked)) > span:first-child,
-        label[data-baseweb="radio"]:has(input:not(:checked)) > div:first-child {
-            border: 1.5px solid #848A7C !important;
-            background-color: #161815 !important;
-        }
-        label[data-baseweb="checkbox"]:hover > span:first-child,
-        label[data-baseweb="radio"]:hover > div:first-child {
-            border-color: #D2FF00 !important;
-        }
+        label[data-baseweb="radio"]:has(input:not(:checked)) > div:first-child {{
+            border: 1.5px solid {"#64748B" if dark else "#94A3B8"} !important;
+        }}
 
-        /* 边框卡片悬停微光效果 */
-        div[data-testid="stVerticalBlockBorderWrapper"] {
-            transition: border-color 0.2s ease, box-shadow 0.2s ease;
-        }
-        div[data-testid="stVerticalBlockBorderWrapper"]:hover {
-            border-color: rgba(210, 255, 0, 0.34) !important;
-        }
+        /* 侧边栏导航项柔和悬停 */
+        section[data-testid="stSidebar"] label[data-baseweb="radio"] {{
+            border-radius: 8px;
+            padding: 5px 10px;
+            transition: background-color 0.14s ease;
+        }}
+        section[data-testid="stSidebar"] label[data-baseweb="radio"]:hover {{
+            background-color: {pill_hi_bg};
+        }}
 
-        /* Metric KPI 卡片碳纤深底（去掉位移抖动，仅保留微光边框反馈） */
-        div[data-testid="stMetric"] {
-            background: linear-gradient(155deg, #1B1C19 0%, #141513 100%) !important;
-            border-color: #2E302B !important;
-            transition: border-color 0.15s ease;
-        }
-        div[data-testid="stMetric"]:hover {
-            border-color: rgba(210, 255, 0, 0.45) !important;
-        }
-        div[data-testid="stMetricValue"] {
-            letter-spacing: -0.02em;
-        }
-
-        /* 侧边栏单选导航悬停高亮 */
-        section[data-testid="stSidebar"] label[data-baseweb="radio"] {
-            border-radius: 6px;
-            padding: 6px 10px;
-            transition: background-color 0.15s ease;
-        }
-        section[data-testid="stSidebar"] label[data-baseweb="radio"]:hover {
-            background-color: rgba(210, 255, 0, 0.08);
-        }
-
-        /* 页面 Hero 横幅与呼吸状态灯 */
-        @keyframes ln4Pulse {
-            0%, 100% { opacity: 1; box-shadow: 0 0 0 0 rgba(210, 255, 0, 0.65); }
-            50% { opacity: 0.65; box-shadow: 0 0 0 5px rgba(210, 255, 0, 0); }
-        }
-        .ln4-hero {
-            position: relative;
-            overflow: hidden;
-            background:
-                radial-gradient(circle at 92% -10%, rgba(210, 255, 0, 0.15), transparent 46%),
-                linear-gradient(135deg, #181917 0%, #111112 65%, #161814 100%);
-            border: 1px solid #2E302B;
-            border-left: 3px solid #D2FF00;
-            border-radius: 6px;
-            padding: 18px 22px 16px 22px;
+        /* 页面顶部学习工作台横幅（紧凑克制、视觉重心清晰） */
+        .cs-hero {{
+            background: {hero_bg};
+            border: 1px solid {hero_border};
+            border-left: 4px solid {accent};
+            border-radius: 10px;
+            padding: 16px 20px;
             margin-bottom: 14px;
-        }
-        .ln4-hero::after {
-            content: "";
-            position: absolute;
-            inset: 0;
-            background-image:
-                linear-gradient(rgba(255, 255, 255, 0.022) 1px, transparent 1px),
-                linear-gradient(90deg, rgba(255, 255, 255, 0.022) 1px, transparent 1px);
-            background-size: 24px 24px;
-            pointer-events: none;
-        }
-        .ln4-hero-inner {
-            position: relative;
-            z-index: 1;
+            box-shadow: {card_shadow};
+        }}
+        .cs-hero-inner {{
             display: flex;
             justify-content: space-between;
-            align-items: flex-end;
+            align-items: center;
             gap: 14px;
             flex-wrap: wrap;
-        }
-        .ln4-kicker {
-            display: inline-flex;
-            align-items: center;
-            gap: 8px;
-            font-family: 'Cascadia Mono', 'Consolas', 'Courier New', monospace;
-            font-size: 11px;
+        }}
+        .cs-kicker {{
+            font-size: 12px;
             font-weight: 600;
-            letter-spacing: 0.12em;
-            color: #D2FF00;
-            margin-bottom: 6px;
-        }
-        .ln4-dot {
-            width: 7px;
-            height: 7px;
-            border-radius: 50%;
-            background: #D2FF00;
-            display: inline-block;
-            animation: ln4Pulse 2.2s infinite;
-        }
-        .ln4-title {
+            letter-spacing: 0.04em;
+            color: {accent};
+            margin-bottom: 4px;
+        }}
+        .cs-title {{
             font-family: 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', sans-serif;
-            font-size: 25px;
-            font-weight: 800;
-            line-height: 1.2;
-            letter-spacing: -0.02em;
-            color: #F4F5F0;
-            margin: 0 0 5px 0;
-        }
-        .ln4-sub {
-            font-size: 13.5px;
-            color: #A4A89E;
+            font-size: 22px;
+            font-weight: 700;
+            line-height: 1.25;
+            color: {title_col};
+            margin: 0 0 4px 0;
+        }}
+        .cs-sub {{
+            font-size: 13px;
+            color: {sub_col};
             margin: 0;
-        }
-        .ln4-pills {
+        }}
+        .cs-pills {{
             display: flex;
             gap: 8px;
             flex-wrap: wrap;
             align-items: center;
-        }
-        .ln4-pill {
-            font-size: 11.5px;
-            font-weight: 600;
-            padding: 4px 10px;
-            border-radius: 3px;
-            border: 1px solid #353831;
-            background: rgba(17, 17, 18, 0.78);
-            color: #E5E7DF;
-        }
-        .ln4-pill-lime {
-            border-color: rgba(210, 255, 0, 0.55);
-            color: #D2FF00;
-            background: rgba(210, 255, 0, 0.09);
-        }
-        .ln4-brand {
-            background: linear-gradient(135deg, #191B17 0%, #0E0F0E 100%);
-            border: 1px solid #2A2C27;
-            border-top: 2px solid #D2FF00;
-            border-radius: 6px;
-            padding: 14px 14px 12px 14px;
-            margin-bottom: 12px;
-        }
-        .ln4-brand-code {
-            font-family: 'Cascadia Mono', 'Consolas', 'Courier New', monospace;
-            font-size: 10.5px;
-            letter-spacing: 0.12em;
-            color: #D2FF00;
-            display: flex;
-            align-items: center;
-            gap: 6px;
-            margin-bottom: 4px;
-        }
-        .ln4-brand-name {
-            font-family: 'Segoe UI', 'Microsoft YaHei', sans-serif;
-            font-size: 20px;
-            font-weight: 800;
-            letter-spacing: 0.05em;
-            color: #F4F5F0;
-            line-height: 1.1;
-        }
-        .ln4-brand-tag {
+        }}
+        .cs-pill {{
             font-size: 12px;
-            color: #989B92;
-            margin-top: 4px;
-        }
+            font-weight: 500;
+            padding: 4px 10px;
+            border-radius: 999px;
+            border: 1px solid {pill_border};
+            background: {pill_bg};
+            color: {pill_text};
+        }}
+        .cs-pill-primary {{
+            border-color: {pill_hi_border};
+            background: {pill_hi_bg};
+            color: {pill_hi_text};
+            font-weight: 600;
+        }}
+
+        /* 侧边栏简洁品牌块 */
+        .cs-brand {{
+            background: {brand_bg};
+            border: 1px solid {brand_border};
+            border-top: 3px solid {accent};
+            border-radius: 10px;
+            padding: 12px 14px;
+            margin-bottom: 12px;
+            box-shadow: {card_shadow};
+        }}
+        .cs-brand-kicker {{
+            font-size: 11px;
+            font-weight: 600;
+            color: {accent};
+            margin-bottom: 2px;
+        }}
+        .cs-brand-name {{
+            font-family: 'Segoe UI', 'Microsoft YaHei', sans-serif;
+            font-size: 18px;
+            font-weight: 800;
+            letter-spacing: 0.02em;
+            color: {title_col};
+            line-height: 1.2;
+        }}
+        .cs-brand-tag {{
+            font-size: 12px;
+            color: {sub_col};
+            margin-top: 3px;
+        }}
         </style>
         """
     )
 
 
 def render_sidebar_brand_zyh() -> None:
-    """渲染侧边栏顶部简洁现代品牌卡片。"""
+    """渲染侧边栏顶部简洁学术品牌卡。"""
     st.html(
         """
-        <div class="ln4-brand">
-            <div class="ln4-brand-code"><span class="ln4-dot"></span>智能学习助手</div>
-            <div class="ln4-brand-name">CS-PLANNER</div>
-            <div class="ln4-brand-tag">工科多源资源与动态规划系统</div>
+        <div class="cs-brand">
+            <div class="cs-brand-kicker">工科智能学习工作台</div>
+            <div class="cs-brand-name">CS-Planner</div>
+            <div class="cs-brand-tag">多源资源聚合 · 遗忘曲线动态规划</div>
         </div>
         """
     )
@@ -382,31 +318,31 @@ def render_page_header_zyh(
     icon: str,
     badges: list[tuple[str, str, str]] | None = None,
 ) -> None:
-    """渲染碳纤维暗黑风页面顶部 Hero 横幅：状态灯、清晰中文标题与功能标签。"""
+    """渲染清爽紧凑的双模学习工作台页面顶栏。"""
     code_map = {
-        ":material/dashboard:": "01 · 学情总览",
-        ":material/explore:": "02 · 多源资源库",
-        ":material/calendar_month:": "03 · 动态学习规划",
-        ":material/quiz:": "04 · 自测与错题本",
-        ":material/tune:": "05 · 报告与设置",
+        ":material/dashboard:": "学情总览 · OVERVIEW",
+        ":material/explore:": "资源探索 · RESOURCES",
+        ":material/calendar_month:": "学习规划 · PLANNER",
+        ":material/quiz:": "自测巩固 · QUIZ & NOTES",
+        ":material/tune:": "导出设置 · EXPORT & SETTINGS",
     }
     kicker = code_map.get(icon, "CS-PLANNER")
     pills_html = ""
     if badges:
         parts = []
         for idx, (label, _, _) in enumerate(badges):
-            cls = "ln4-pill ln4-pill-lime" if idx == 0 else "ln4-pill"
+            cls = "cs-pill cs-pill-primary" if idx == 0 else "cs-pill"
             parts.append(f'<span class="{cls}">{escape(label)}</span>')
-        pills_html = f'<div class="ln4-pills">{"".join(parts)}</div>'
+        pills_html = f'<div class="cs-pills">{"".join(parts)}</div>'
 
     st.html(
         f"""
-        <div class="ln4-hero">
-            <div class="ln4-hero-inner">
+        <div class="cs-hero">
+            <div class="cs-hero-inner">
                 <div>
-                    <div class="ln4-kicker"><span class="ln4-dot"></span>{escape(kicker)}</div>
-                    <h1 class="ln4-title">{escape(title)}</h1>
-                    <p class="ln4-sub">{escape(subtitle)}</p>
+                    <div class="cs-kicker">{escape(kicker)}</div>
+                    <h1 class="cs-title">{escape(title)}</h1>
+                    <p class="cs-sub">{escape(subtitle)}</p>
                 </div>
                 {pills_html}
             </div>

@@ -9,7 +9,7 @@
 
 ## 2. 系统界面预览
 
-> 采用 LN4 炭黑碳纤维 × 荧光青柠高对比度暗黑主题与纯本地字体栈（断网秒开），全站零外链阻塞。
+> 采用现代学术工科学习工作台浅色护眼主题（`#F8FAFC` 画布 + `#FFFFFF` 纯白卡片 + `#2563EB` 工程钴蓝）与纯本地字体栈（断网秒开、适合长时间刷题与明亮教室投影）。
 
 ### 学情总览看板（KPI、今日优先行动、SM-2 遗忘曲线与状态分布）
 ![学情总览看板](docs/images/dashboard_overview.png)
@@ -27,7 +27,7 @@
 
 | 成员 | 角色 | 学号 | 函数后缀红线 | 负责模块与目录 |
 | :--- | :--- | :--- | :---: | :--- |
-| 赵殷昊 | 组长 | `202412390430` | `_zyh` | `app.py`、`services/`、`ui/`、`scripts/`（AI 助学、LN4 暗黑荧光交互界面、Apache ECharts 遥测看板、Word/MD 报告导出、全链路压测与部署） |
+| 赵殷昊 | 组长 | `202412390430` | `_zyh` | `app.py`、`services/`、`ui/`、`scripts/`（AI 助学、现代学术工科学习界面、Apache ECharts 看板与 DAG 拓扑图、Word/MD 报告导出、全链路压测与部署） |
 | 李政 | 组员 | `202412390415` | `_lz` | `core/`、`data/`、`tests/test_core_lz.py`（SQLite 数据库、多源采集缓存推荐、改进 SM-2 遗忘曲线、前置拓扑与动态排程算法） |
 
 ## 4. 项目目录结构
@@ -36,7 +36,7 @@
 cs-study-planner/
 ├── app.py                        # Streamlit 主界面入口（赵殷昊）
 ├── 启动系统.bat                  # Windows 一键安装与启动脚本（赵殷昊）
-├── .streamlit/config.toml        # LN4 碳黑 × 荧光青柠暗黑主题（纯本地字体，断网秒开）
+├── .streamlit/config.toml        # 现代学术浅色护眼主题（纯本地字体，断网秒开）
 ├── core/                         # 后端核心引擎（李政，函数全带 _lz）
 │   ├── models.py                 # 4 个 dataclass 数据模型
 │   ├── database.py               # SQLite 四表初始化、种子数据与 CRUD

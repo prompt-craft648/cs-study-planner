@@ -6,14 +6,24 @@
 所有自定义函数严格以 _zyh 结尾。
 """
 
+from datetime import date
 import importlib
 import json
 from typing import Any
 import streamlit as st
 
 from services.ai_helper import load_env_config_zyh, mask_secret_zyh, test_ai_connection_zyh
-from services.data_bridge import load_due_reviews_zyh, reset_demo_database_zyh
-from services.exporter import build_docx_report_bytes_zyh, build_markdown_report_zyh
+from services.data_bridge import (
+    export_database_backup_json_zyh,
+    import_database_backup_json_zyh,
+    load_due_reviews_zyh,
+    reset_demo_database_zyh,
+)
+from services.exporter import (
+    build_docx_report_bytes_zyh,
+    build_ics_calendar_zyh,
+    build_markdown_report_zyh,
+)
 from ui.styles import render_page_header_zyh
 
 _BACKEND_READY_CACHE: dict[str, bool] | None = None
@@ -47,6 +57,48 @@ def build_cached_docx_zyh(payload_json: str) -> bytes:
         data["quiz_history"],
         due_nodes=data["due_nodes"],
     )
+
+
+@st.fragment
+def render_backup_restore_fragment_zyh() -> None:
+    """局部刷新片段：全量 JSON 学习数据备份下载与上传恢复，不牵连右侧 AI 配置。"""
+    with st.container(border=True):
+        st.markdown("##### :material/backup: 学习数据全量备份与恢复")
+        st.caption("导出完整 SQLite 学习记录（含资源笔记、图谱、日程与错题），支持跨设备迁移恢复。")
+        st.download_button(
+            label="导出全量 JSON 备份",
+            icon=":material/cloud_download:",
+            data=export_database_backup_json_zyh,
+            file_name=f"cs_planner_backup_{date.today().isoformat()}.json",
+            mime="application/json",
+            on_click="ignore",
+            width="stretch",
+        )
+        uploaded = st.file_uploader(
+            "从 JSON 备份恢复全部学习数据",
+            type=["json"],
+            key="db_backup_uploader",
+        )
+        if uploaded is not None:
+            st.warning(
+                "导入备份将覆盖当前本地全部学习数据，请确认文件来源可信。",
+                icon=":material/warning:",
+            )
+            if st.button(
+                "确认导入并覆盖当前本地数据",
+                icon=":material/restore:",
+                type="primary",
+                width="stretch",
+                key="confirm_import_backup_btn",
+            ):
+                ok, msg = import_database_backup_json_zyh(uploaded.getvalue())
+                if ok:
+                    for k in ("last_search_pack", "generated_quizzes", "last_quiz_results", "last_replan_adjustments"):
+                        st.session_state.pop(k, None)
+                    st.toast(msg, icon=":material/check_circle:")
+                    st.rerun(scope="app")
+                else:
+                    st.error(msg, icon=":material/error:")
 
 
 @st.fragment
@@ -134,8 +186,8 @@ def render_export_settings_page_zyh(
         subtitle="导出学习与错题复习报告、管理 AI 模型配置以及维护本地学习数据",
         icon=":material/tune:",
         badges=[
-            ("Word + Markdown 导出", ":material/download:", "blue"),
-            ("密钥脱敏保护", ":material/shield:", "green"),
+            ("Word / MD / .ics 导出", ":material/download:", "blue"),
+            ("JSON 备份 + 密钥脱敏", ":material/shield:", "green"),
         ],
     )
 
@@ -148,7 +200,7 @@ def render_export_settings_page_zyh(
             st.markdown("##### :material/description: 学习规划与错题复习报告")
             st.caption(f"当前导出学科：**{subject}**（含复习预警、SM-2 参数表、学习日程与错题本）")
             md_text = build_markdown_report_zyh(subject, nodes, tasks, quiz_history, due_nodes=due_nodes)
-            b_md, b_docx = st.columns(2, gap="small")
+            b_md, b_docx, b_ics = st.columns(3, gap="small")
             with b_md:
                 st.download_button(
                     label="导出 Markdown",
@@ -183,12 +235,23 @@ def render_export_settings_page_zyh(
                     width="stretch",
                     type="primary",
                 )
+            with b_ics:
+                st.download_button(
+                    label="导出日历 (.ics)",
+                    icon=":material/event:",
+                    data=lambda: build_ics_calendar_zyh(subject, tasks),
+                    file_name=f"{subject}_学习规划日程.ics",
+                    mime="text/calendar",
+                    on_click="ignore",
+                    width="stretch",
+                )
 
             preview_exp = st.expander("在线预览报告正文", icon=":material/visibility:", on_change="rerun")
             if preview_exp.open:
                 with preview_exp:
                     st.markdown(md_text)
 
+        render_backup_restore_fragment_zyh()
         render_reset_db_fragment_zyh()
 
     with col_r:

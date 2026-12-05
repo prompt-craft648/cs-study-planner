@@ -9,7 +9,11 @@ AI 刷题与错题本页面（赵殷昊维护）。
 from typing import Any
 import streamlit as st
 
-from services.ai_helper import generate_node_quiz_zyh
+from services.ai_helper import (
+    explain_wrong_question_zyh,
+    generate_node_quiz_zyh,
+    shuffle_quiz_options_zyh,
+)
 from services.data_bridge import (
     QUIZ_MASTERED_THRESHOLD,
     QUIZ_WEAK_THRESHOLD,
@@ -24,6 +28,81 @@ from ui.styles import (
     format_plan_reason_zyh,
     render_page_header_zyh,
 )
+
+
+def extract_wrong_review_questions_zyh(
+    subject: str,
+    quiz_history: list[dict[str, Any]],
+    filter_node: str = "全部知识点",
+) -> list[dict[str, Any]]:
+    """从历史测验记录中提取去重后的错题并补全 4 个选项，供错题回炉专练使用。"""
+    seen_keys: set[tuple[str, str]] = set()
+    extracted: list[dict[str, Any]] = []
+    for rec in quiz_history or []:
+        node_name = str(rec.get("node_name", "")).strip()
+        if filter_node != "全部知识点" and node_name != filter_node:
+            continue
+        for w in rec.get("wrong_details") or []:
+            stem = str(w.get("question", "")).strip()
+            correct_ans = str(w.get("correct_answer", "")).strip()
+            if not stem or not correct_ans:
+                continue
+            dedup_key = (node_name, stem)
+            if dedup_key in seen_keys:
+                continue
+            seen_keys.add(dedup_key)
+
+            raw_opts = w.get("options")
+            if isinstance(raw_opts, list) and len(raw_opts) >= 2 and correct_ans in raw_opts:
+                opts = [str(o) for o in raw_opts]
+                ans = correct_ans
+                exp = str(w.get("explanation", "请结合核心原理复盘本题。"))
+            else:
+                bank_match = next(
+                    (
+                        bq
+                        for bq in get_mock_sample_questions_zyh(node_name, subject=subject)
+                        if str(bq.get("question", "")).strip() == stem
+                    ),
+                    None,
+                )
+                if bank_match is not None:
+                    opts = list(bank_match["options"])
+                    ans = str(bank_match["answer"])
+                    exp = str(bank_match.get("explanation") or w.get("explanation", ""))
+                else:
+                    user_ans = str(w.get("your_answer") or w.get("answer") or "").strip()
+                    candidates = [correct_ans]
+                    if user_ans and user_ans != correct_ans:
+                        candidates.append(user_ans)
+                    for filler in (
+                        "忽略前置条件直接套用默认结论",
+                        "仅在局部特例下成立的错误推论",
+                        "与核心定义相反的常见混淆说法",
+                    ):
+                        if len(candidates) >= 4:
+                            break
+                        if filler not in candidates:
+                            candidates.append(filler)
+                    letters = ["A", "B", "C", "D"]
+                    opts = [f"{letters[i]}. {txt}" for i, txt in enumerate(candidates[:4])]
+                    ans = opts[0]
+                    exp = str(w.get("explanation") or "请结合教材核心概念复盘本题。")
+
+            q_obj = shuffle_quiz_options_zyh(
+                {
+                    "id": len(extracted) + 1,
+                    "question": stem,
+                    "options": opts,
+                    "answer": ans,
+                    "explanation": exp,
+                    "node_name": node_name,
+                    "source_wrong": True,
+                },
+                seed_key=f"drill:{subject}:{node_name}:{stem[:24]}",
+            )
+            extracted.append(q_obj)
+    return extracted
 
 
 def render_quiz_result_panel_zyh(result_pack: dict[str, Any]) -> None:
@@ -132,7 +211,27 @@ def render_wrong_history_fragment_zyh(
             continue
         filtered_history.append(rec)
 
-    st.caption(f"共匹配 **{len(filtered_history)}** 条测验记录")
+    drill_qs = extract_wrong_review_questions_zyh(subject, filtered_history, filter_node=filter_node)
+    info_col, drill_col = st.columns([2.8, 1.6], vertical_alignment="center")
+    with info_col:
+        st.caption(f"共匹配 **{len(filtered_history)}** 条测验记录（去重错题 **{len(drill_qs)}** 道）")
+    with drill_col:
+        if st.button(
+            f"只刷历史错题（共 {len(drill_qs)} 道）",
+            icon=":material/target:",
+            type="primary",
+            disabled=not drill_qs,
+            width="stretch",
+            key=f"start_wrong_drill_{subject}",
+        ):
+            st.session_state["wrong_drill_pack"] = {
+                "subject": subject,
+                "scope": filter_node,
+                "questions": drill_qs,
+            }
+            st.session_state["last_wrong_drill_result"] = None
+            st.session_state["pending_quiz_view"] = "在线自测"
+            st.rerun(scope="app")
     if not filtered_history:
         st.info("当前筛选条件下暂无符合的测验记录。", icon=":material/filter_list_off:")
         return
@@ -150,14 +249,50 @@ def render_wrong_history_fragment_zyh(
             wrongs = rec.get("wrong_details") or []
             if not wrongs:
                 st.success("本次测验全对，无错题记录。", icon=":material/thumb_up:")
-            for w in wrongs:
+            for w_idx, w in enumerate(wrongs):
                 user_ans = w.get("your_answer") or w.get("answer", "")
+                exp_key = f"{subject}::{rec.get('id', idx)}::{w_idx}"
                 with st.container(border=True):
                     st.markdown(f"**题目**：{w.get('question', '')}")
                     st.markdown(f":red-badge[你的作答] {user_ans}")
                     st.markdown(f":green-badge[正确答案] {w.get('correct_answer', '')}")
                     if w.get("explanation"):
                         st.caption(f"解析：{w.get('explanation', '')}")
+
+                    if st.button(
+                        "AI 深度剖析与举一反三",
+                        icon=":material/psychology:",
+                        key=f"ai_explain_{subject}_{rec.get('id', idx)}_{w_idx}",
+                        width="content",
+                    ):
+                        with st.spinner("正在剖析错因并生成同类巩固题..."):
+                            exp_pack = explain_wrong_question_zyh(
+                                subject=subject,
+                                node_name=rec_node,
+                                wrong_item=w,
+                                api_key=st.session_state.get("ai_api_key", ""),
+                                base_url=st.session_state.get("ai_base_url", ""),
+                                model=st.session_state.get("ai_model", ""),
+                            )
+                            st.session_state.setdefault("wrong_ai_explanations", {})[exp_key] = exp_pack
+
+                    cached_exp = st.session_state.get("wrong_ai_explanations", {}).get(exp_key)
+                    if cached_exp:
+                        is_ai_exp = cached_exp.get("mode") == "ai"
+                        st.badge(
+                            "AI 错因剖析" if is_ai_exp else "离线错因剖析",
+                            icon=":material/auto_awesome:" if is_ai_exp else ":material/lightbulb:",
+                            color="violet" if is_ai_exp else "blue",
+                        )
+                        st.markdown(f"- **失分根因**：{cached_exp.get('root_cause', '')}")
+                        st.markdown(f"- **核心口诀**：{cached_exp.get('key_concept', '')}")
+                        vq = cached_exp.get("variant_question")
+                        if isinstance(vq, dict) and vq.get("question"):
+                            with st.expander("举一反三巩固题（点击展开自测）", expanded=False):
+                                st.markdown(f"**{vq.get('question', '')}**")
+                                for opt in vq.get("options") or []:
+                                    st.markdown(f"- {opt}")
+                                st.caption(f"参考答案：{vq.get('answer', '')} ｜ 解析：{vq.get('explanation', '')}")
 
             if rec_node in node_names:
                 if st.button(
@@ -218,6 +353,107 @@ def render_quiz_page_zyh(
         st.session_state["last_quiz_results"] = {}
 
     if active_view == "在线自测":
+        drill_pack = st.session_state.get("wrong_drill_pack")
+        if isinstance(drill_pack, dict) and drill_pack.get("subject") == subject and drill_pack.get("questions"):
+            drill_qs = drill_pack["questions"]
+            scope_txt = drill_pack.get("scope", "全部知识点")
+            with st.container(border=True):
+                d_info, d_exit = st.columns([3.6, 1.3], vertical_alignment="center")
+                with d_info:
+                    st.markdown(
+                        f":orange-badge[:material/target: 错题回炉专练模式]  "
+                        f"范围：**{scope_txt}** · 共 **{len(drill_qs)}** 道历史错题"
+                    )
+                with d_exit:
+                    if st.button("退出错题专练", icon=":material/close:", width="stretch", key=f"exit_drill_{subject}"):
+                        st.session_state.pop("wrong_drill_pack", None)
+                        st.session_state.pop("last_wrong_drill_result", None)
+                        st.rerun()
+
+            with st.form(key=f"wrong_drill_form_{subject}_{len(drill_qs)}"):
+                drill_answers: dict[int, str | None] = {}
+                for q in drill_qs:
+                    with st.container(border=True):
+                        st.markdown(
+                            f":orange-badge[错题 #{q['id']}] :gray-badge[{q.get('node_name', '')}]  **{q['question']}**"
+                        )
+                        drill_answers[q["id"]] = st.radio(
+                            f"选择错题 {q['id']} 答案",
+                            q["options"],
+                            index=None,
+                            key=f"drill_opt_{subject}_{q['id']}",
+                            label_visibility="collapsed",
+                        )
+                drill_submit = st.form_submit_button(
+                    "提交错题重练答卷",
+                    icon=":material/check_circle:",
+                    type="primary",
+                    width="stretch",
+                )
+
+            if drill_submit:
+                unanswered = [q["id"] for q in drill_qs if drill_answers.get(q["id"]) is None]
+                if unanswered:
+                    st.warning(
+                        f"第 {', '.join(str(i) for i in unanswered)} 题尚未作答，请完成全部题目后再提交！",
+                        icon=":material/warning:",
+                    )
+                else:
+                    correct = sum(1 for q in drill_qs if drill_answers.get(q["id"]) == q["answer"])
+                    total = len(drill_qs)
+                    rate = correct / total if total else 0.0
+                    still_wrong = [
+                        {
+                            "question": q["question"],
+                            "options": list(q["options"]),
+                            "your_answer": str(drill_answers.get(q["id"]) or ""),
+                            "answer": str(drill_answers.get(q["id"]) or ""),
+                            "correct_answer": q["answer"],
+                            "explanation": q["explanation"],
+                        }
+                        for q in drill_qs
+                        if drill_answers.get(q["id"]) != q["answer"]
+                    ]
+                    drill_res_pack: dict[str, Any] = {
+                        "correct": correct,
+                        "total": total,
+                        "rate": rate,
+                        "questions": drill_qs,
+                        "user_answers": dict(drill_answers),
+                        "before": {},
+                        "after": {},
+                        "hint": f"已消灭 {correct} / {total} 道历史错题（消灭率 {int(round(rate * 100))}%）！",
+                        "replan_adjs": [],
+                    }
+                    distinct_nodes = {str(q.get("node_name", "")) for q in drill_qs if q.get("node_name")}
+                    if db_connected and len(distinct_nodes) == 1:
+                        only_name = next(iter(distinct_nodes))
+                        only_node = next((n for n in nodes if n.get("name") == only_name), None)
+                        if only_node and isinstance(only_node.get("id"), int):
+                            fb = apply_quiz_and_update_zyh(only_node["id"], rate, total, correct, still_wrong)
+                            drill_res_pack["before"] = fb.get("before") or {}
+                            drill_res_pack["after"] = fb.get("after") or {}
+                            if fb.get("trigger_hint"):
+                                drill_res_pack["hint"] += f" ｜ {fb['trigger_hint']}"
+                            if drill_res_pack["after"]:
+                                trig = (
+                                    "quiz_low"
+                                    if rate < QUIZ_WEAK_THRESHOLD
+                                    else ("quiz_high" if rate >= QUIZ_MASTERED_THRESHOLD else "quiz_review")
+                                )
+                                replan_res = trigger_dynamic_replan_zyh(
+                                    subject, float(st.session_state.get("daily_hours", 2.0)), trigger_reason=trig
+                                )
+                                if replan_res.get("ok"):
+                                    drill_res_pack["replan_adjs"] = [
+                                        format_plan_reason_zyh(a) for a in (replan_res.get("adjustments") or [])
+                                    ]
+                    st.session_state["last_wrong_drill_result"] = drill_res_pack
+
+            if st.session_state.get("last_wrong_drill_result"):
+                render_quiz_result_panel_zyh(st.session_state["last_wrong_drill_result"])
+            return
+
         with st.container(border=True):
             col_sel, col_btn = st.columns([3.6, 1.4], vertical_alignment="bottom")
             with col_sel:
@@ -300,6 +536,7 @@ def render_quiz_page_zyh(
                         wrong_details.append(
                             {
                                 "question": q["question"],
+                                "options": list(q["options"]),
                                 "your_answer": ans,
                                 "answer": ans,
                                 "correct_answer": q["answer"],

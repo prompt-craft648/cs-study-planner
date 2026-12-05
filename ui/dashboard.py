@@ -16,6 +16,7 @@ from services.data_bridge import (
     QUIZ_WEAK_THRESHOLD,
     RETENTION_ALERT_THRESHOLD,
     load_due_reviews_zyh,
+    load_global_due_reviews_zyh,
     load_recommended_resources_zyh,
     load_retention_curve_zyh,
 )
@@ -654,6 +655,43 @@ def render_dashboard_page_zyh(
             ):
                 st.session_state["pending_switch_page"] = "动态学习规划"
                 st.rerun()
+
+    global_due = load_global_due_reviews_zyh() if db_connected else []
+    if global_due:
+        other_due = [d for d in global_due if d.get("subject") != subject]
+        global_exp = st.expander(
+            f"跨学科全局遗忘预警（全站共 {len(global_due)} 个待复习，含其他学科 {len(other_due)} 个）",
+            icon=":material/public:",
+            expanded=False,
+            on_change="rerun",
+        )
+        if global_exp.open:
+            with global_exp:
+                st.caption("按当前记忆保留率从低到高排序，支持一键跨学科直达刷题复习。")
+                for g_idx, item in enumerate(global_due[:8]):
+                    item_subj = str(item.get("subject", ""))
+                    item_name = str(item.get("name", ""))
+                    ret_val = item.get("current_retention", 0)
+                    st_cn = format_node_status_zyh(str(item.get("status", "")))
+                    with st.container(border=True):
+                        c_info, c_go = st.columns([4.2, 1.3], vertical_alignment="center")
+                        with c_info:
+                            st.markdown(
+                                f":blue-badge[{item_subj}]  **{item_name}**  "
+                                f":orange-badge[保留率 {ret_val}%]  :gray-badge[{st_cn}]"
+                            )
+                        with c_go:
+                            if st.button(
+                                "切换并刷题",
+                                icon=":material/arrow_forward:",
+                                key=f"global_due_go_{g_idx}_{item_subj}_{item_name}",
+                                width="stretch",
+                            ):
+                                st.session_state["pending_switch_subject"] = item_subj
+                                st.session_state["pending_quiz_node"] = item_name
+                                st.session_state["pending_quiz_view"] = "在线自测"
+                                st.session_state["pending_switch_page"] = "AI 刷题与错题本"
+                                st.rerun()
 
     st.space("small")
     col_left, col_right = st.columns([3, 2], gap="medium")

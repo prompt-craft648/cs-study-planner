@@ -430,3 +430,77 @@ def test_ai_connection_zyh(api_key: str, base_url: str, model: str) -> dict[str,
     if res.get("ok"):
         return {"ok": True, "message": f"连接成功！模型 {model} 响应正常。"}
     return {"ok": False, "message": str(res.get("error", "连接失败"))}
+
+
+def explain_wrong_question_zyh(
+    subject: str,
+    node_name: str,
+    wrong_item: dict[str, Any],
+    api_key: str = "",
+    base_url: str = "",
+    model: str = "",
+) -> dict[str, Any]:
+    """针对单道错题生成 AI 错因剖析、核心口诀与 1 道举一反三变式题，无 Key 时自动离线兜底。"""
+    q_text = str(wrong_item.get("question", "")).strip()
+    user_ans = str(wrong_item.get("your_answer") or wrong_item.get("answer") or "未记录").strip()
+    correct_ans = str(wrong_item.get("correct_answer", "")).strip()
+    base_exp = str(wrong_item.get("explanation", "")).strip()
+
+    sys_prompt = (
+        "你是资深计算机学科辅导老师。请针对学生做错的单选题输出 JSON 对象，严格包含字段："
+        "root_cause(为什么容易选错的简明分析)、"
+        "key_concept(核心原理与记忆口诀)、"
+        "variant_question(对象，包含 question, options[4个带A./B./C./D.前缀的选项], answer[必须与options中某一项完全一致], explanation)。"
+        "全部使用简洁中文。"
+    )
+    user_prompt = (
+        f"学科：{subject}\n知识点：{node_name}\n原题：{q_text}\n"
+        f"学生误选：{user_ans}\n正确答案：{correct_ans}\n原解析：{base_exp or '无'}"
+    )
+    res = call_llm_json_zyh(sys_prompt, user_prompt, api_key=api_key, base_url=base_url, model=model)
+    if res.get("ok") and isinstance(res.get("data"), dict):
+        data = res["data"]
+        root_cause = str(data.get("root_cause", "")).strip()
+        key_concept = str(data.get("key_concept", "")).strip()
+        vq_raw = data.get("variant_question")
+        variant: dict[str, Any] | None = None
+        if isinstance(vq_raw, dict):
+            opts = vq_raw.get("options")
+            ans = vq_raw.get("answer")
+            if isinstance(opts, list) and len(opts) >= 2 and ans in opts and vq_raw.get("question"):
+                variant = shuffle_quiz_options_zyh(
+                    {
+                        "id": 1,
+                        "question": str(vq_raw["question"]),
+                        "options": [str(o) for o in opts],
+                        "answer": str(ans),
+                        "explanation": str(vq_raw.get("explanation", "请结合核心原理复盘变式题。")),
+                    },
+                    seed_key=f"var:{subject}:{node_name}:{q_text[:24]}",
+                )
+        if root_cause or key_concept:
+            return {
+                "ok": True,
+                "mode": "ai",
+                "root_cause": root_cause or f"易混淆「{user_ans}」与「{correct_ans}」的边界条件。",
+                "key_concept": key_concept or (base_exp or f"围绕「{node_name}」核心定义与典型反例记忆。"),
+                "variant_question": variant,
+                "message": "AI 深度剖析与举一反三变式题生成成功",
+            }
+
+    bank_qs = get_mock_sample_questions_zyh(node_name, subject=subject)
+    alt_q = next((q for q in bank_qs if str(q.get("question", "")).strip() != q_text), None)
+    if alt_q is not None:
+        alt_q = shuffle_quiz_options_zyh(dict(alt_q), seed_key=f"offline_var:{subject}:{node_name}:{q_text[:20]}")
+
+    return {
+        "ok": True,
+        "mode": "offline",
+        "root_cause": (
+            f"你在本题选择了「{user_ans}」，而正确结论为「{correct_ans}」。"
+            "常见失分原因是忽略了前置约束或把相似概念的适用条件混淆。"
+        ),
+        "key_concept": base_exp or f"回顾「{node_name}」的核心定义、典型复杂度/语法规则与常见反例。",
+        "variant_question": alt_q,
+        "message": res.get("error", "已生成离线错因剖析与同类巩固题"),
+    }

@@ -8,18 +8,23 @@
 
 from collections import OrderedDict
 from datetime import date, timedelta
+import time
 from typing import Any
 import streamlit as st
 
 from services.ai_helper import generate_learning_roadmap_zyh
 from services.data_bridge import (
+    delete_knowledge_node_zyh,
     delete_subject_zyh,
     generate_initial_plan_zyh,
+    load_nodes_zyh,
     load_tasks_zyh,
     save_generated_roadmap_zyh,
     toggle_task_done_zyh,
     trigger_dynamic_replan_zyh,
+    upsert_knowledge_node_zyh,
 )
+from services.exporter import build_ics_calendar_zyh
 from ui.styles import (
     format_plan_reason_zyh,
     format_task_badge_md_zyh,
@@ -61,6 +66,263 @@ def on_toggle_task_cb_zyh(chk_key: str, task_id: int, node_id: int | None) -> No
     toggle_task_done_zyh(task_id, new_done, node_id=node_id)
 
 
+def calc_pomodoro_remaining_zyh(
+    end_ts: float | None,
+    paused_left: int,
+    running: bool,
+    now_ts: float,
+) -> tuple[int, str]:
+    """计算番茄钟当前剩余秒数与 MM:SS 格式化倒计时文本。"""
+    if running and end_ts is not None:
+        rem = max(0, int(round(end_ts - now_ts)))
+    else:
+        rem = max(0, int(paused_left))
+    mins, secs = divmod(rem, 60)
+    return rem, f"{mins:02d}:{secs:02d}"
+
+
+@st.fragment(run_every=1)
+def render_pomodoro_tick_zyh() -> None:
+    """每秒局部刷新的番茄钟倒计时显示片段（仅在计时运行期间挂载）。"""
+    total_secs = max(60, int(st.session_state.get("pomo_total_secs", 25 * 60)))
+    end_ts = st.session_state.get("pomo_end_ts")
+    rem, label = calc_pomodoro_remaining_zyh(end_ts, 0, True, time.time())
+    if rem <= 0:
+        st.session_state["pomo_running"] = False
+        st.session_state["pomo_paused_left"] = 0
+        st.session_state["pomo_end_ts"] = None
+        st.success("本轮专注计时已结束！可点击下方按钮直接打卡完成任务。", icon=":material/notifications_active:")
+        st.progress(1.0, text="倒计时 00:00 · 已完成本轮专注")
+        return
+    ratio = max(0.0, min(1.0, 1.0 - (rem / total_secs)))
+    st.metric("专注倒计时", label, delta="运行中", delta_color="off", delta_arrow="off", border=True)
+    st.progress(ratio, text=f"专注进度 {int(ratio * 100)}%")
+
+
+@st.fragment
+def render_pomodoro_fragment_zyh(subject: str, daily_hours: float) -> None:
+    """局部刷新片段：番茄钟专注计时器，支持绑定未完成日程任务并一键联动打卡。"""
+    tasks = load_tasks_zyh(subject, daily_hours=daily_hours)
+    pending_tasks = [t for t in tasks if not t.get("completed") and isinstance(t.get("id"), int)]
+    task_options = ["自由专注学习（不绑定任务）"] + [
+        f"[{t.get('plan_date', '')}] {t.get('node_name', '')} ({t.get('allocated_hours', 1.0):g}h)"
+        for t in pending_tasks
+    ]
+
+    presets = {"15 分钟": 15 * 60, "25 分钟": 25 * 60, "45 分钟": 45 * 60, "5 分钟短休": 5 * 60}
+    c_task, c_preset = st.columns([2.4, 2.0], vertical_alignment="bottom")
+    with c_task:
+        chosen_label = st.selectbox(
+            "关联待完成任务",
+            task_options,
+            key=f"pomo_bind_task_{subject}",
+        )
+    with c_preset:
+        preset_name = st.segmented_control(
+            "专注时长",
+            options=list(presets.keys()),
+            default="25 分钟",
+            required=True,
+            key=f"pomo_preset_{subject}",
+        )
+
+    preset_secs = presets.get(preset_name, 25 * 60)
+    if "pomo_total_secs" not in st.session_state:
+        st.session_state["pomo_total_secs"] = preset_secs
+    if "pomo_paused_left" not in st.session_state:
+        st.session_state["pomo_paused_left"] = preset_secs
+    if not st.session_state.get("pomo_running") and st.session_state.get("pomo_last_preset") != preset_name:
+        st.session_state["pomo_last_preset"] = preset_name
+        st.session_state["pomo_total_secs"] = preset_secs
+        st.session_state["pomo_paused_left"] = preset_secs
+
+    is_running = bool(st.session_state.get("pomo_running", False))
+    if is_running:
+        render_pomodoro_tick_zyh()
+    else:
+        paused_left = int(st.session_state.get("pomo_paused_left", preset_secs))
+        _, static_label = calc_pomodoro_remaining_zyh(None, paused_left, False, time.time())
+        done_cnt = int(st.session_state.get("pomo_completed_count", 0))
+        st.metric(
+            "专注倒计时",
+            static_label,
+            delta=f"已完成 {done_cnt} 轮" if done_cnt else "待启动",
+            delta_color="off",
+            delta_arrow="off",
+            border=True,
+        )
+
+    bound_task = None
+    if chosen_label != task_options[0]:
+        idx = task_options.index(chosen_label) - 1
+        if 0 <= idx < len(pending_tasks):
+            bound_task = pending_tasks[idx]
+
+    b1, b2, b3, b4 = st.columns(4, gap="small")
+    with b1:
+        if st.button("开始专注", icon=":material/play_arrow:", type="primary", disabled=is_running, width="stretch"):
+            left_s = int(st.session_state.get("pomo_paused_left", preset_secs))
+            if left_s <= 0:
+                left_s = preset_secs
+                st.session_state["pomo_total_secs"] = preset_secs
+            st.session_state["pomo_end_ts"] = time.time() + left_s
+            st.session_state["pomo_running"] = True
+            st.rerun()
+    with b2:
+        if st.button("暂停", icon=":material/pause:", disabled=not is_running, width="stretch"):
+            rem, _ = calc_pomodoro_remaining_zyh(st.session_state.get("pomo_end_ts"), 0, True, time.time())
+            st.session_state["pomo_paused_left"] = rem
+            st.session_state["pomo_running"] = False
+            st.session_state["pomo_end_ts"] = None
+            st.rerun()
+    with b3:
+        if st.button("重置", icon=":material/restart_alt:", width="stretch"):
+            st.session_state["pomo_running"] = False
+            st.session_state["pomo_end_ts"] = None
+            st.session_state["pomo_total_secs"] = preset_secs
+            st.session_state["pomo_paused_left"] = preset_secs
+            st.rerun()
+    with b4:
+        if st.button(
+            "完成并打卡",
+            icon=":material/task_alt:",
+            disabled=bound_task is None,
+            width="stretch",
+        ):
+            if bound_task is not None:
+                ok = toggle_task_done_zyh(
+                    int(bound_task["id"]),
+                    True,
+                    node_id=bound_task.get("node_id") if isinstance(bound_task.get("node_id"), int) else None,
+                )
+                if ok:
+                    st.session_state["pomo_completed_count"] = int(st.session_state.get("pomo_completed_count", 0)) + 1
+                    st.session_state["pomo_running"] = False
+                    st.session_state["pomo_end_ts"] = None
+                    st.session_state["pomo_paused_left"] = preset_secs
+                    st.toast(f"已完成专注并打卡「{bound_task.get('node_name', '')}」！", icon=":material/check_circle:")
+                    st.rerun(scope="app")
+
+
+@st.fragment
+def render_node_manager_fragment_zyh(subject: str, daily_hours: float) -> None:
+    """局部刷新片段：在当前学科内新增、修改或删除单个知识点及前置依赖关系。"""
+    nodes = load_nodes_zyh(subject)
+    mode = st.segmented_control(
+        "知识点操作模式",
+        options=["新增知识点", "编辑或删除节点"],
+        default="新增知识点",
+        required=True,
+        label_visibility="collapsed",
+        key=f"node_mgr_mode_{subject}",
+    )
+
+    if mode == "新增知识点":
+        existing_names = [str(n.get("name", "")) for n in nodes if n.get("name")]
+        with st.form(f"add_node_form_{subject}"):
+            c1, c2, c3 = st.columns([2.4, 1.0, 1.0])
+            with c1:
+                new_name = st.text_input("知识点名称", placeholder="例如：装饰器与闭包、B+树索引...")
+            with c2:
+                new_hours = st.number_input("预估学时(h)", min_value=0.5, max_value=20.0, value=1.5, step=0.5)
+            with c3:
+                new_diff = st.number_input("难度(1-5)", min_value=1, max_value=5, value=2, step=1)
+            new_desc = st.text_input("学习要点说明（可选）", placeholder="简要描述该节点的学习目标与重难点")
+            new_prereqs = st.multiselect("前置依赖知识点（可选）", options=existing_names)
+            auto_replan = st.checkbox("保存后自动按拓扑重排日程", value=True)
+            add_btn = st.form_submit_button("添加知识点", icon=":material/add_circle:", type="primary")
+
+        if add_btn:
+            ok, msg = upsert_knowledge_node_zyh(
+                subject=subject,
+                name=new_name,
+                description=new_desc,
+                prerequisites=new_prereqs,
+                estimated_hours=float(new_hours),
+                difficulty=int(new_diff),
+            )
+            if ok:
+                if auto_replan:
+                    trigger_dynamic_replan_zyh(subject, daily_hours, trigger_reason="manual")
+                st.toast(msg, icon=":material/check_circle:")
+                st.rerun(scope="app")
+            else:
+                st.error(msg, icon=":material/error:")
+    else:
+        if not nodes:
+            st.caption("当前学科暂无可编辑知识点。")
+            return
+        node_names = [str(n.get("name", "")) for n in nodes]
+        chosen_name = st.selectbox("选择要编辑或删除的知识点", node_names, key=f"edit_node_sel_{subject}")
+        target = next((n for n in nodes if n.get("name") == chosen_name), nodes[0])
+        target_id = target.get("id")
+        other_names = [nm for nm in node_names if nm != chosen_name]
+        default_pres = [p for p in (target.get("prerequisites") or []) if p in other_names]
+
+        with st.form(f"edit_node_form_{subject}_{target_id}"):
+            c1, c2, c3 = st.columns([2.4, 1.0, 1.0])
+            with c1:
+                edit_name = st.text_input("知识点名称", value=str(target.get("name", "")))
+            with c2:
+                edit_hours = st.number_input(
+                    "预估学时(h)",
+                    min_value=0.5,
+                    max_value=20.0,
+                    value=float(target.get("estimated_hours", 1.5)),
+                    step=0.5,
+                )
+            with c3:
+                edit_diff = st.number_input(
+                    "难度(1-5)",
+                    min_value=1,
+                    max_value=5,
+                    value=int(target.get("difficulty", 2)),
+                    step=1,
+                )
+            edit_desc = st.text_input("学习要点说明", value=str(target.get("description", "")))
+            edit_prereqs = st.multiselect("前置依赖知识点", options=other_names, default=default_pres)
+            auto_replan_edit = st.checkbox("保存后自动按拓扑重排日程", value=True)
+            save_btn = st.form_submit_button("保存修改", icon=":material/save:", type="primary")
+
+        if save_btn and isinstance(target_id, int):
+            ok, msg = upsert_knowledge_node_zyh(
+                subject=subject,
+                name=edit_name,
+                description=edit_desc,
+                prerequisites=edit_prereqs,
+                estimated_hours=float(edit_hours),
+                difficulty=int(edit_diff),
+                node_id=target_id,
+            )
+            if ok:
+                if auto_replan_edit:
+                    trigger_dynamic_replan_zyh(subject, daily_hours, trigger_reason="manual")
+                st.toast(msg, icon=":material/check_circle:")
+                st.rerun(scope="app")
+            else:
+                st.error(msg, icon=":material/error:")
+
+        can_del_node = len(nodes) > 1 and isinstance(target_id, int)
+        with st.popover("删除该知识点", icon=":material/delete_outline:", width="content"):
+            if can_del_node:
+                st.warning(f"将删除「{chosen_name}」及其关联任务与测验记录，并自动清理其余节点的前置引用。")
+                if st.button(
+                    f"确认删除「{chosen_name}」",
+                    type="primary",
+                    key=f"confirm_del_node_{subject}_{target_id}",
+                    width="stretch",
+                ):
+                    ok, msg = delete_knowledge_node_zyh(int(target_id), subject)
+                    if ok:
+                        trigger_dynamic_replan_zyh(subject, daily_hours, trigger_reason="manual")
+                        st.toast(msg, icon=":material/delete:")
+                        st.rerun(scope="app")
+                    else:
+                        st.error(msg, icon=":material/error:")
+            else:
+                st.caption("每个学科至少保留 1 个知识点，无法删除最后一个节点。")
+
+
 @st.fragment
 def render_planner_timeline_fragment_zyh(subject: str, daily_hours: float) -> None:
     """局部刷新片段：仅在任务打卡或切换『仅看未完成』时局部更新进度条与时间线，绝不闪烁顶栏与控制台。"""
@@ -85,7 +347,7 @@ def render_planner_timeline_fragment_zyh(subject: str, daily_hours: float) -> No
         node_task_types.setdefault(str(t.get("node_name", "")), set()).add(str(t.get("task_type", "")))
 
     done_total = sum(1 for t in current_tasks if t.get("completed"))
-    prog_col, filter_col = st.columns([4.2, 1.4], vertical_alignment="center")
+    prog_col, filter_col, ics_col = st.columns([3.4, 1.3, 1.2], vertical_alignment="center")
     with prog_col:
         st.progress(
             done_total / len(current_tasks),
@@ -96,6 +358,16 @@ def render_planner_timeline_fragment_zyh(subject: str, daily_hours: float) -> No
             "仅看未完成任务",
             value=False,
             key=f"planner_only_pending_{subject}",
+        )
+    with ics_col:
+        st.download_button(
+            label="导出日历 (.ics)",
+            icon=":material/event:",
+            data=lambda: build_ics_calendar_zyh(subject, current_tasks),
+            file_name=f"{subject}_动态学习日程.ics",
+            mime="text/calendar",
+            on_click="ignore",
+            width="stretch",
         )
 
     visible_tasks = [t for t in current_tasks if not t.get("completed")] if only_pending else current_tasks
@@ -243,6 +515,28 @@ def render_planner_page_zyh(
                         st.rerun()
                     else:
                         st.error("写入数据库失败，请检查数据库状态。", icon=":material/error:")
+
+    daily_hours_cur = float(st.session_state.get("daily_hours", 2.0))
+    exp_node_col, exp_pomo_col = st.columns(2, gap="small")
+    with exp_node_col:
+        node_mgr_exp = st.expander(
+            "管理当前学科知识点（增 / 改 / 删与前置依赖）",
+            icon=":material/account_tree:",
+            on_change="rerun",
+        )
+        if node_mgr_exp.open:
+            with node_mgr_exp:
+                render_node_manager_fragment_zyh(subject, daily_hours_cur)
+    with exp_pomo_col:
+        pomo_exp = st.expander(
+            "专注学习番茄钟（计时联动日程打卡）",
+            icon=":material/timer:",
+            expanded=bool(st.session_state.get("pomo_running")),
+            on_change="rerun",
+        )
+        if pomo_exp.open:
+            with pomo_exp:
+                render_pomodoro_fragment_zyh(subject, daily_hours_cur)
 
     # 顶部动态排程与考试倒排控制台
     with st.container(border=True):

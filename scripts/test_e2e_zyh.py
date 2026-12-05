@@ -31,6 +31,7 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 from services.ai_helper import (
+    explain_wrong_question_zyh,
     generate_learning_roadmap_zyh,
     generate_node_quiz_zyh,
     generate_readme_guide_zyh,
@@ -42,11 +43,16 @@ from services.data_bridge import (
     add_local_resource_zyh,
     apply_quiz_and_update_zyh,
     assign_resource_subject_zyh,
+    delete_knowledge_node_zyh,
     delete_resource_zyh,
     delete_subject_zyh,
     ensure_backend_db_zyh,
+    export_database_backup_json_zyh,
     generate_initial_plan_zyh,
+    has_prereq_cycle_zyh,
+    import_database_backup_json_zyh,
     load_due_reviews_zyh,
+    load_global_due_reviews_zyh,
     load_nodes_zyh,
     load_quiz_history_zyh,
     load_recommended_resources_zyh,
@@ -60,8 +66,9 @@ from services.data_bridge import (
     search_resources_bridge_zyh,
     toggle_task_done_zyh,
     trigger_dynamic_replan_zyh,
+    upsert_knowledge_node_zyh,
 )
-from services.exporter import build_docx_report_bytes_zyh, build_markdown_report_zyh
+from services.exporter import build_docx_report_bytes_zyh, build_ics_calendar_zyh, build_markdown_report_zyh
 from services.mock_provider import get_mock_sample_questions_zyh, get_node_question_bank_zyh
 from ui.dashboard import (
     build_dag_figure_zyh,
@@ -70,7 +77,8 @@ from ui.dashboard import (
     build_retention_figure_zyh,
 )
 from ui.export_view import check_backend_ready_zyh
-from ui.planner_view import calc_exam_budget_hint_zyh
+from ui.planner_view import calc_exam_budget_hint_zyh, calc_pomodoro_remaining_zyh
+from ui.quiz_view import extract_wrong_review_questions_zyh
 from ui.resources_view import sort_search_results_by_relevance_zyh
 from ui.styles import (
     format_datetime_cn_zyh,
@@ -310,6 +318,72 @@ def test_cold_start_full_loop_zyh(tmp_db: str) -> None:
     docx_bytes = build_docx_report_bytes_zyh("Python核心", py_nodes, py_tasks, py_hist, due_nodes=due)
     parsed_doc = Document(io.BytesIO(docx_bytes))
     assert len(parsed_doc.paragraphs) >= 6 and len(parsed_doc.tables) == 2
+
+    # 新增功能 1：自定义知识点 CRUD（新增、重命名同步依赖与日程、环依赖拦截、删除与末节点保护）
+    ok_add, _ = upsert_knowledge_node_zyh(
+        "Python核心",
+        "装饰器进阶",
+        "掌握函数闭包与装饰器语法糖",
+        ["函数基础"],
+        2.0,
+        3,
+        db_path=tmp_db,
+    )
+    assert ok_add is True
+    nodes_after_add = load_nodes_zyh("Python核心", db_path=tmp_db)
+    added_node = next(n for n in nodes_after_add if n["name"] == "装饰器进阶")
+    assert has_prereq_cycle_zyh(nodes_after_add, "函数基础", ["装饰器进阶"], old_name="函数基础") is True
+    ok_cycle, _ = upsert_knowledge_node_zyh(
+        "Python核心",
+        "函数基础",
+        "制造环依赖测试",
+        ["装饰器进阶"],
+        1.5,
+        2,
+        node_id=next(n["id"] for n in nodes_after_add if n["name"] == "函数基础"),
+        db_path=tmp_db,
+    )
+    assert ok_cycle is False
+    ok_edit, _ = upsert_knowledge_node_zyh(
+        "Python核心",
+        "装饰器与闭包",
+        "更新名称测试",
+        ["函数基础"],
+        2.5,
+        4,
+        node_id=added_node["id"],
+        db_path=tmp_db,
+    )
+    assert ok_edit is True
+    assert any(n["name"] == "装饰器与闭包" for n in load_nodes_zyh("Python核心", db_path=tmp_db))
+    ok_del_node, _ = delete_knowledge_node_zyh(added_node["id"], "Python核心", db_path=tmp_db)
+    assert ok_del_node is True
+    assert not any(n["name"] == "装饰器与闭包" for n in load_nodes_zyh("Python核心", db_path=tmp_db))
+
+    # 新增功能 2：错题回炉提取与离线 AI 错因剖析
+    drill_qs = extract_wrong_review_questions_zyh("Python核心", py_hist, filter_node="全部知识点")
+    assert len(drill_qs) >= 1 and all(len(q["options"]) == 4 and q["answer"] in q["options"] for q in drill_qs)
+    with patch(
+        "services.ai_helper.load_env_config_zyh",
+        return_value={"AI_API_KEY": "", "AI_BASE_URL": "", "AI_MODEL": "", "GITHUB_TOKEN": ""},
+    ):
+        exp_pack = explain_wrong_question_zyh("Python核心", "函数基础", py_hist[0]["wrong_details"][0])
+        assert exp_pack["ok"] is True and exp_pack["mode"] == "offline" and exp_pack["root_cause"]
+
+    # 新增功能 3：.ics 日历导出与 JSON 全量备份/恢复（含非法备份回滚保护）
+    ics_text = build_ics_calendar_zyh("Python核心", py_tasks).decode("utf-8")
+    assert "BEGIN:VCALENDAR" in ics_text and "BEGIN:VEVENT" in ics_text and "BEGIN:VALARM" in ics_text
+    backup_bytes = export_database_backup_json_zyh(tmp_db)
+    ok_bad_imp, _ = import_database_backup_json_zyh(b"{not valid json", db_path=tmp_db)
+    assert ok_bad_imp is False
+    ok_good_imp, _ = import_database_backup_json_zyh(backup_bytes, db_path=tmp_db)
+    assert ok_good_imp is True
+
+    # 新增功能 4 & 5：跨学科全局遗忘预警 & 番茄钟计时辅助
+    global_due = load_global_due_reviews_zyh(tmp_db)
+    assert len(global_due) >= 1 and all("subject" in d for d in global_due)
+    rem_s, rem_fmt = calc_pomodoro_remaining_zyh(1000.0, 0, True, 925.0)
+    assert rem_s == 75 and rem_fmt == "01:15"
 
     # 一键重置演示库校验
     assert reset_demo_database_zyh(tmp_db) is True

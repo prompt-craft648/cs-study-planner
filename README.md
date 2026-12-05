@@ -1,11 +1,16 @@
 # 工科多源学习资源与动态规划助手（CS-Planner）
 
+[![CI](https://github.com/prompt-craft648/cs-study-planner/actions/workflows/ci.yml/badge.svg)](https://github.com/prompt-craft648/cs-study-planner/actions/workflows/ci.yml)
+![Python](https://img.shields.io/badge/Python-3.12%2B-2563EB)
+![Streamlit](https://img.shields.io/badge/Streamlit-%3E%3D1.67.0-059669)
+![License: MIT](https://img.shields.io/badge/License-MIT-6D28D9)
+
 > 广州商学院 · 现代信息产业学院 2026—2027 学年第 1 学期《Python程序设计》课程设计项目  
 > 班级：软工（创新班）2404 ｜ 指导教师：董佳琦
 
 ## 1. 项目简介
 
-面向计算机及工科大学生自主学习场景，打通 **“多源优质资源聚合 → 前置依赖学习规划与考试倒排 → 专业题库与 AI 自测刷题 → 改进 SM-2 遗忘曲线复习 → 学情驱动动态重排与资源推荐 → Word/Markdown 报告导出”** 完整闭环，并内置断网 SQLite 缓存、21 节点 63 道工科专业离线题库、密钥脱敏零回显与一键重置演示库机制。
+面向计算机及工科大学生自主学习场景，打通 **“多源优质资源聚合 → 自定义前置依赖图谱与考试倒排 → 专业题库 / 错题回炉专练 / AI 举一反三 → 改进 SM-2 遗忘曲线复习 → 跨学科全局遗忘预警与番茄钟打卡 → Word / Markdown / `.ics` 日历导出与 JSON 全量备份”** 完整闭环，内置 4 套高对比护眼浅色主题、断网 SQLite 缓存、21 节点 63 道工科专业离线题库、密钥脱敏零回显与一键重置演示库机制。
 
 ## 2. 系统界面预览
 
@@ -27,8 +32,13 @@
 
 | 成员 | 角色 | 学号 | 函数后缀红线 | 负责模块与目录 |
 | :--- | :--- | :--- | :---: | :--- |
-| 赵殷昊 | 组长 | `202412390430` | `_zyh` | `app.py`、`services/`、`ui/`、`scripts/`（AI 助学、现代学术工科学习界面、Apache ECharts 看板与 DAG 拓扑图、Word/MD 报告导出、全链路压测与部署） |
+| 赵殷昊 | 组长 | `202412390430` | `_zyh` | `app.py`、`services/`、`ui/`、`scripts/`、`.github/`（AI 助学与错题剖析、4 套浅色护眼主题、自定义节点 CRUD、番茄钟打卡、Word/MD/`.ics` 导出、JSON 备份恢复与全链路压测） |
 | 李政 | 组员 | `202412390415` | `_lz` | `core/`、`data/`、`tests/test_core_lz.py`（SQLite 数据库、多源采集缓存推荐、改进 SM-2 遗忘曲线、前置拓扑与动态排程算法） |
+
+### 分支隔离与双端同步规范
+
+- **代码红线隔离**：`core/`、`data/seed_resources.json` 与 `tests/test_core_lz.py` 归属 `dev-lz`（函数全带 `_lz`）；`app.py`、`services/`、`ui/`、`scripts/`、`.github/` 归属 `dev-zyh`（函数全带 `_zyh`），双方互不直接修改对方模块。
+- **双平台同步**：本地 `origin`（Gitee 团队协同主仓）与 `github`（GitHub 作品集与 CI 仓库）保持 `main`、`dev-zyh`、`dev-lz` 三分支同步。
 
 ## 4. 项目目录结构
 
@@ -36,6 +46,7 @@
 cs-study-planner/
 ├── app.py                        # Streamlit 主界面入口（赵殷昊）
 ├── 启动系统.bat                  # Windows 一键安装与启动脚本（赵殷昊）
+├── .github/workflows/ci.yml      # GitHub Actions 双端自动测试与 AST 红线巡检
 ├── .streamlit/config.toml        # 现代学术浅色护眼主题（纯本地字体，断网秒开）
 ├── core/                         # 后端核心引擎（李政，函数全带 _lz）
 │   ├── models.py                 # 4 个 dataclass 数据模型
@@ -45,9 +56,9 @@ cs-study-planner/
 │   └── planner.py                # Kahn 拓扑排序与 3 种动态重排（加速/补弱/学时重排）
 ├── data/                         # 本地 SQLite 数据库（自动生成）与精选种子 JSON
 ├── services/                     # 数据桥接、AI 助学与报告导出（赵殷昊，函数全带 _zyh）
-│   ├── data_bridge.py            # 前后端绝对路径桥接层（含曲线今日对齐、资源归类/删除与重置库）
-│   ├── ai_helper.py              # README 中文导读、AI 建路线、洗牌出题与密钥脱敏
-│   ├── exporter.py               # Markdown 与黑白正式版 Word (.docx) 导出及统一中文映射
+│   ├── data_bridge.py            # 前后端绝对路径桥接层（节点 CRUD、跨学科预警、JSON 备份/恢复、重置库）
+│   ├── ai_helper.py              # README 中文导读、AI 建路线、洗牌出题、错题剖析与密钥脱敏
+│   ├── exporter.py               # Markdown、正式黑白 Word (.docx) 与 RFC 5545 日历 (.ics) 导出
 │   └── mock_provider.py          # 21 节点 63 道真实工科专业题库与离线兜底数据
 ├── ui/                           # 5 大 Streamlit 交互页面与 Apache ECharts 可视化（赵殷昊）
 ├── tests/test_core_lz.py         # M1~M3 后端核心自测套件（李政）

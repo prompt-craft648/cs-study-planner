@@ -5,7 +5,8 @@
 所有自定义函数严格以 _zyh 结尾。
 """
 
-from datetime import date
+from datetime import date, datetime, timedelta
+import hashlib
 import io
 from typing import Any
 
@@ -301,3 +302,85 @@ def build_docx_report_bytes_zyh(
     buf = io.BytesIO()
     doc.save(buf)
     return buf.getvalue()
+
+
+def escape_ics_text_zyh(text: str) -> str:
+    """按 RFC 5545 规范转义日历字段中的反斜杠、分号、逗号与换行符。"""
+    cleaned = str(text or "").replace("\\", "\\\\")
+    cleaned = cleaned.replace("\r\n", "\n").replace("\r", "\n")
+    cleaned = cleaned.replace("\n", "\\n").replace(";", "\\;").replace(",", "\\,")
+    return cleaned
+
+
+def build_ics_calendar_zyh(subject: str, tasks: list[dict[str, Any]]) -> bytes:
+    """将指定学科动态学习日程导出为标准 iCalendar (.ics) 文件字节流（含 15 分钟前提醒）。"""
+    subj_clean = str(subject or "学习规划").strip() or "学习规划"
+    lines = [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "PRODID:-//CS-Planner//Study Schedule//CN",
+        "CALSCALE:GREGORIAN",
+        f"X-WR-CALNAME:{escape_ics_text_zyh(subj_clean)} 动态学习日程",
+    ]
+    dtstamp = datetime.now().strftime("%Y%m%dT%H%M%S")
+    day_cursor_mins: dict[str, int] = {}
+
+    for idx, task in enumerate(tasks or []):
+        plan_date_str = str(task.get("plan_date", "")).strip()
+        try:
+            day_obj = date.fromisoformat(plan_date_str)
+        except ValueError:
+            continue
+
+        start_mins = day_cursor_mins.get(plan_date_str, 9 * 60)
+        try:
+            alloc_hours = float(task.get("allocated_hours", 1.0))
+        except (TypeError, ValueError):
+            alloc_hours = 1.0
+        duration_mins = max(15, min(8 * 60, int(round(alloc_hours * 60))))
+        if start_mins >= 23 * 60 + 45:
+            start_mins = 9 * 60
+        end_mins = min(23 * 60 + 59, start_mins + duration_mins)
+        day_cursor_mins[plan_date_str] = end_mins + 15
+
+        start_dt = datetime.combine(day_obj, datetime.min.time()) + timedelta(minutes=start_mins)
+        end_dt = datetime.combine(day_obj, datetime.min.time()) + timedelta(minutes=end_mins)
+        node_name = str(task.get("node_name", "学习任务")).strip() or "学习任务"
+        t_type_cn = format_task_type_cn_zyh(str(task.get("task_type", "learn")))
+        done = bool(task.get("completed"))
+        reason_cn = format_plan_reason_zyh(str(task.get("reason", "")))
+        uid_raw = f"{subj_clean}:{plan_date_str}:{task.get('id', idx)}:{node_name}"
+        uid_hash = hashlib.sha1(uid_raw.encode("utf-8")).hexdigest()[:12]
+
+        summary = f"[CS-Planner] {t_type_cn}：{node_name}"
+        desc = (
+            f"学科：{subj_clean} | 建议学时：{alloc_hours:g}h | "
+            f"状态：{'已完成' if done else '待完成'} | 依据：{reason_cn}"
+        )
+
+        lines.extend(
+            [
+                "BEGIN:VEVENT",
+                f"UID:{uid_hash}@cs-study-planner.local",
+                f"DTSTAMP:{dtstamp}",
+                f"DTSTART:{start_dt.strftime('%Y%m%dT%H%M%S')}",
+                f"DTEND:{end_dt.strftime('%Y%m%dT%H%M%S')}",
+                f"SUMMARY:{escape_ics_text_zyh(summary)}",
+                f"DESCRIPTION:{escape_ics_text_zyh(desc)}",
+                f"STATUS:{'COMPLETED' if done else 'CONFIRMED'}",
+            ]
+        )
+        if not done:
+            lines.extend(
+                [
+                    "BEGIN:VALARM",
+                    "ACTION:DISPLAY",
+                    "TRIGGER:-PT15M",
+                    f"DESCRIPTION:{escape_ics_text_zyh(f'距离 {node_name} 学习任务开始还有 15 分钟')}",
+                    "END:VALARM",
+                ]
+            )
+        lines.append("END:VEVENT")
+
+    lines.append("END:VCALENDAR")
+    return ("\r\n".join(lines) + "\r\n").encode("utf-8")

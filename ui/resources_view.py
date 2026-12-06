@@ -191,7 +191,7 @@ def render_resources_page_zyh(
         subtitle="支持任意技术关键词聚合检索、一键归入学科、学习笔记管理与 AI 中文导读",
         icon=":material/explore:",
         badges=[
-            ("GitHub 实时 + 缓存", ":material/hub:", "violet"),
+            ("GitHub + Gitee 多源实时", ":material/hub:", "violet"),
             ("笔记实时保存" if db_connected else "离线演示", ":material/bookmark:", "green" if db_connected else "orange"),
         ],
     )
@@ -205,7 +205,7 @@ def render_resources_page_zyh(
                 c_src, c_diff = st.columns(2)
                 r_source = c_src.selectbox(
                     "来源类型",
-                    ["local_note", "curated", "github"],
+                    ["local_note", "curated", "github", "gitee"],
                     format_func=format_source_cn_zyh,
                 )
                 r_diff = c_diff.selectbox(
@@ -280,7 +280,7 @@ def render_resources_page_zyh(
         with f1:
             source_filter = st.selectbox(
                 "来源筛选",
-                options=["全部", "github", "curated", "local_note"],
+                options=["全部", "github", "gitee", "curated", "local_note"],
                 format_func=format_source_cn_zyh,
                 key="res_src_filter",
             )
@@ -302,7 +302,7 @@ def render_resources_page_zyh(
     active_items = base_items
     mode_msg = (
         f"当前浏览{'全部学科与历史缓存' if scope_filter == '全部资源库' else f'《{subject}》专属'}资源；"
-        "输入关键词回车或点击「聚合搜索」可实时抓取 GitHub。"
+        "输入关键词回车或点击「聚合搜索」可实时抓取 GitHub 与 Gitee。"
         if db_connected
         else "当前处于离线演示模式。"
     )
@@ -316,7 +316,7 @@ def render_resources_page_zyh(
         if not kw_clean:
             st.warning("请先输入计算机学习关键词再点击「聚合搜索」。", icon=":material/warning:")
         else:
-            with st.spinner(f"正在从 GitHub 与本地缓存聚合检索「{kw_clean}」..."):
+            with st.spinner(f"正在从 GitHub、Gitee 与本地缓存聚合检索「{kw_clean}」..."):
                 res_pack = search_resources_bridge_zyh(
                     keyword=kw_clean, subject=search_target_subject, limit=15, prefer_live=True
                 )
@@ -358,7 +358,7 @@ def render_resources_page_zyh(
     with st.container(horizontal=True, vertical_alignment="center"):
         mode_color = "green" if src_mode_tag == "live" else "blue"
         st.badge(
-            "GitHub 实时" if src_mode_tag == "live" else "本地缓存库",
+            "多源实时" if src_mode_tag == "live" else "本地缓存库",
             icon=":material/bolt:" if src_mode_tag == "live" else ":material/inventory_2:",
             color=mode_color,
         )

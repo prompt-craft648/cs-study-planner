@@ -26,6 +26,7 @@ TASK_TYPE_CN_MAP: dict[str, str] = {
 
 SOURCE_CN_MAP: dict[str, str] = {
     "github": "GitHub 开源",
+    "gitee": "Gitee 开源",
     "curated": "精选导航",
     "local_note": "本地笔记",
 }

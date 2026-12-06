@@ -567,7 +567,12 @@ def render_planner_page_zyh(
                 type="primary",
                 width="stretch",
             ):
-                res = trigger_dynamic_replan_zyh(subject, daily_hours, trigger_reason="hours_changed")
+                res = trigger_dynamic_replan_zyh(
+                    subject,
+                    daily_hours,
+                    trigger_reason="hours_changed",
+                    exam_date=exam_date.isoformat(),
+                )
                 if res.get("ok"):
                     clean_adjs = [format_plan_reason_zyh(a) for a in (res.get("adjustments") or [])]
                     st.session_state.setdefault("last_replan_adjustments", {})[subject] = clean_adjs

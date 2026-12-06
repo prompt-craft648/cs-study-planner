@@ -412,6 +412,7 @@ def format_source_badge_md_zyh(source: str) -> str:
     """返回多源资源类型的 Markdown 语义彩色徽章。"""
     mapping = {
         "github": ":violet-badge[:material/code: GitHub 开源]",
+        "gitee": ":red-badge[:material/code: Gitee 开源]",
         "curated": ":blue-badge[:material/verified: 精选导航]",
         "local_note": ":green-badge[:material/description: 本地笔记]",
     }

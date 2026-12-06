@@ -83,6 +83,8 @@ from ui.resources_view import sort_search_results_by_relevance_zyh
 from ui.styles import (
     format_datetime_cn_zyh,
     format_plan_reason_zyh,
+    format_source_badge_md_zyh,
+    format_source_cn_zyh,
     format_tag_cn_zyh,
     format_theme_preset_label_zyh,
     get_theme_preset_names_zyh,
@@ -379,11 +381,27 @@ def test_cold_start_full_loop_zyh(tmp_db: str) -> None:
     ok_good_imp, _ = import_database_backup_json_zyh(backup_bytes, db_path=tmp_db)
     assert ok_good_imp is True
 
-    # 新增功能 4 & 5：跨学科全局遗忘预警 & 番茄钟计时辅助
+    # 跨学科全局遗忘预警 & 番茄钟计时辅助
     global_due = load_global_due_reviews_zyh(tmp_db)
     assert len(global_due) >= 1 and all("subject" in d for d in global_due)
     rem_s, rem_fmt = calc_pomodoro_remaining_zyh(1000.0, 0, True, 925.0)
     assert rem_s == 75 and rem_fmt == "01:15"
+
+    # M4 对接校验：Gitee 来源徽章/标签、30 条种子覆盖 5 科、考试截止日预警
+    assert "Gitee" in format_source_badge_md_zyh("gitee")
+    assert format_source_cn_zyh("gitee") == "Gitee 开源"
+    all_seed_res = load_resources_zyh(subject="", db_path=tmp_db)
+    seed_subjects = {r.get("subject") for r in all_seed_res}
+    assert len(all_seed_res) >= 30 and {"计算机网络", "操作系统"} <= seed_subjects
+    tight_replan = trigger_dynamic_replan_zyh(
+        "Python核心",
+        1.0,
+        trigger_reason="hours_changed",
+        exam_date=(date.today() + timedelta(days=1)).isoformat(),
+        db_path=tmp_db,
+    )
+    assert tight_replan["ok"] is True
+    assert any("考试截止日预警" in a for a in tight_replan.get("adjustments") or [])
 
     # 一键重置演示库校验
     assert reset_demo_database_zyh(tmp_db) is True

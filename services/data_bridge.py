@@ -196,18 +196,13 @@ def assign_resource_subject_zyh(
     if not subj or not isinstance(resource_id, int) or resource_id <= 0:
         return False
     try:
-        with closing(sqlite3.connect(db_path, timeout=5)) as conn:
-            conn.execute("PRAGMA foreign_keys=ON")
-            with conn:
-                cur = conn.execute(
-                    "UPDATE resources SET subject=? WHERE id=?",
-                    (subj, resource_id),
-                )
-            ok = cur.rowcount > 0
-            if ok:
-                bump_data_cache_zyh()
-            return ok
-    except (sqlite3.Error, OSError, ValueError, TypeError) as exc:
+        from core.database import assign_resource_subject_lz
+
+        ok = bool(assign_resource_subject_lz(resource_id, subj, db_path=db_path))
+        if ok:
+            bump_data_cache_zyh()
+        return ok
+    except (ImportError, sqlite3.Error, OSError, ValueError, TypeError) as exc:
         LOGGER.warning("资源归类学科失败 (id=%s -> %s): %s", resource_id, subj, exc)
         return False
 
@@ -217,48 +212,30 @@ def delete_resource_zyh(resource_id: int, db_path: str = DEFAULT_DB_PATH) -> boo
     if not isinstance(resource_id, int) or resource_id <= 0:
         return False
     try:
-        with closing(sqlite3.connect(db_path, timeout=5)) as conn:
-            conn.execute("PRAGMA foreign_keys=ON")
-            with conn:
-                cur = conn.execute("DELETE FROM resources WHERE id=?", (resource_id,))
-            ok = cur.rowcount > 0
-            if ok:
-                bump_data_cache_zyh()
-            return ok
-    except (sqlite3.Error, OSError, ValueError, TypeError) as exc:
+        from core.database import delete_resource_lz
+
+        ok = bool(delete_resource_lz(resource_id, db_path=db_path))
+        if ok:
+            bump_data_cache_zyh()
+        return ok
+    except (ImportError, sqlite3.Error, OSError, ValueError, TypeError) as exc:
         LOGGER.warning("删除资源失败 (id=%s): %s", resource_id, exc)
         return False
 
 
 def delete_subject_zyh(subject: str, db_path: str = DEFAULT_DB_PATH) -> bool:
-    """在单事务内级联删除指定学科的测验记录、日程任务与知识点（保护外键约束）。"""
+    """调用后端事务接口级联删除指定学科的测验记录、日程任务与知识点。"""
     subj = subject.strip() if isinstance(subject, str) else ""
     if not subj:
         return False
     try:
-        with closing(sqlite3.connect(db_path, timeout=5)) as conn:
-            conn.execute("PRAGMA foreign_keys=ON")
-            with conn:
-                node_ids = [
-                    row[0]
-                    for row in conn.execute(
-                        "SELECT id FROM knowledge_nodes WHERE subject=?", (subj,)
-                    ).fetchall()
-                ]
-                if not node_ids:
-                    return False
-                placeholders = ",".join("?" for _ in node_ids)
-                conn.execute(
-                    f"DELETE FROM quiz_records WHERE node_id IN ({placeholders})",
-                    node_ids,
-                )
-                conn.execute("DELETE FROM daily_tasks WHERE subject=?", (subj,))
-                cur = conn.execute("DELETE FROM knowledge_nodes WHERE subject=?", (subj,))
-            ok = cur.rowcount > 0
-            if ok:
-                bump_data_cache_zyh()
-            return ok
-    except (sqlite3.Error, OSError, ValueError, TypeError) as exc:
+        from core.database import delete_subject_lz
+
+        ok = bool(delete_subject_lz(subj, db_path=db_path))
+        if ok:
+            bump_data_cache_zyh()
+        return ok
+    except (ImportError, sqlite3.Error, OSError, ValueError, TypeError) as exc:
         LOGGER.warning("删除学科失败 (%s): %s", subj, exc)
         return False
 
@@ -535,13 +512,23 @@ def load_due_reviews_zyh(
 
 
 def generate_initial_plan_zyh(
-    subject: str, daily_hours: float = 2.0, start_date: str = "", db_path: str = DEFAULT_DB_PATH
+    subject: str,
+    daily_hours: float = 2.0,
+    start_date: str = "",
+    db_path: str = DEFAULT_DB_PATH,
+    exam_date: str = "",
 ) -> dict[str, Any]:
-    """直连 M3 初始拓扑排程接口，为指定学科生成并写入学习日程。"""
+    """直连 M3/M4 初始拓扑排程接口，为指定学科生成并写入学习日程（支持考试截止日感知）。"""
     try:
         from core.planner import generate_study_plan_lz
 
-        res = generate_study_plan_lz(subject, float(daily_hours), start_date=start_date, db_path=db_path)
+        res = generate_study_plan_lz(
+            subject,
+            float(daily_hours),
+            start_date=start_date,
+            db_path=db_path,
+            exam_date=exam_date,
+        )
         if res.get("ok"):
             bump_data_cache_zyh()
         return res
@@ -556,8 +543,9 @@ def trigger_dynamic_replan_zyh(
     trigger_reason: str = "manual",
     start_date: str = "",
     db_path: str = DEFAULT_DB_PATH,
+    exam_date: str = "",
 ) -> dict[str, Any]:
-    """直连 M3 动态重排引擎（支持学霸加速、卡壳补弱与学时/逾期平滑重排）。"""
+    """直连 M3/M4 动态重排引擎（支持学霸加速、卡壳补弱、学时/逾期平滑重排与考试截止日预警）。"""
     try:
         from core.planner import replan_dynamic_lz
 
@@ -567,6 +555,7 @@ def trigger_dynamic_replan_zyh(
             trigger_reason=trigger_reason,
             start_date=start_date,
             db_path=db_path,
+            exam_date=exam_date,
         )
         if res.get("ok"):
             bump_data_cache_zyh()
@@ -611,44 +600,10 @@ def has_prereq_cycle_zyh(
     new_prereqs: list[str],
     old_name: str = "",
 ) -> bool:
-    """检测在新增或修改节点前置依赖后，当前学科知识图谱是否存在循环依赖。"""
-    clean_target = str(target_name or "").strip()
-    clean_old = str(old_name or "").strip()
-    if not clean_target:
-        return False
-    if clean_target in new_prereqs:
-        return True
+    """委托后端迭代 DFS 检测在新增或修改节点前置依赖后是否存在循环依赖。"""
+    from core.database import has_prereq_cycle_lz
 
-    adj: dict[str, list[str]] = {}
-    for n in nodes:
-        n_name = str(n.get("name", "")).strip()
-        if not n_name:
-            continue
-        mapped_name = clean_target if (clean_old and n_name == clean_old) else n_name
-        raw_pres = [str(p).strip() for p in (n.get("prerequisites") or []) if str(p).strip()]
-        if clean_old and clean_old != clean_target:
-            raw_pres = [clean_target if p == clean_old else p for p in raw_pres]
-        adj[mapped_name] = raw_pres
-
-    adj[clean_target] = [str(p).strip() for p in new_prereqs if str(p).strip()]
-
-    state: dict[str, int] = {}
-
-    def dfs_cycle_zyh(node_key: str) -> bool:
-        """深度优先遍历依赖有向边，发现灰节点即判定存在环。"""
-        cur_state = state.get(node_key, 0)
-        if cur_state == 1:
-            return True
-        if cur_state == 2:
-            return False
-        state[node_key] = 1
-        for dep in adj.get(node_key, ()):
-            if dep in adj and dfs_cycle_zyh(dep):
-                return True
-        state[node_key] = 2
-        return False
-
-    return any(dfs_cycle_zyh(k) for k in adj)
+    return bool(has_prereq_cycle_lz(nodes, target_name, new_prereqs, old_name=old_name))
 
 
 def upsert_knowledge_node_zyh(
@@ -661,7 +616,7 @@ def upsert_knowledge_node_zyh(
     node_id: int | None = None,
     db_path: str = DEFAULT_DB_PATH,
 ) -> tuple[bool, str]:
-    """新增或编辑单个知识点节点，校验重名与循环依赖并同步更新引用关系。"""
+    """新增或委托后端事务接口编辑单个知识点节点，校验重名与循环依赖并同步更新引用。"""
     subj = str(subject or "").strip()
     clean_name = str(name or "").strip()
     clean_desc = str(description or "").strip() or f"{subj}：掌握{clean_name}的核心原理与实践"
@@ -678,94 +633,64 @@ def upsert_knowledge_node_zyh(
         return False, "难度等级需在 1 ~ 5 之间。"
 
     try:
-        from core.database import get_knowledge_nodes_lz, init_db_lz, save_knowledge_nodes_lz
+        from core.database import (
+            get_knowledge_nodes_lz,
+            init_db_lz,
+            save_knowledge_nodes_lz,
+            update_knowledge_node_lz,
+        )
 
         init_db_lz(db_path)
-        existing_nodes = get_knowledge_nodes_lz(subject=subj, db_path=db_path)
-        old_name = ""
+        raw_prereqs = [str(p).strip() for p in (prerequisites or []) if str(p).strip()]
         if node_id is not None:
-            target_row = next((n for n in existing_nodes if n.get("id") == int(node_id)), None)
-            if target_row is None:
-                return False, "未找到待编辑的知识点，可能已被删除。"
-            old_name = str(target_row.get("name", "")).strip()
+            ok, msg = update_knowledge_node_lz(
+                int(node_id),
+                subj,
+                clean_name,
+                clean_desc,
+                raw_prereqs,
+                hours_val,
+                diff_val,
+                db_path=db_path,
+            )
+            if ok:
+                bump_data_cache_zyh()
+                return True, f"已更新知识点「{clean_name}」。"
+            return False, msg
 
-        for n in existing_nodes:
-            n_name = str(n.get("name", "")).strip()
-            if n_name == clean_name and (node_id is None or n.get("id") != int(node_id)):
-                return False, f"当前学科已存在同名知识点「{clean_name}」。"
+        existing_nodes = get_knowledge_nodes_lz(subject=subj, db_path=db_path)
+        if any(str(n.get("name", "")).strip() == clean_name for n in existing_nodes):
+            return False, f"当前学科已存在同名知识点「{clean_name}」。"
 
         valid_names = {str(n.get("name", "")).strip() for n in existing_nodes}
-        raw_prereqs = [str(p).strip() for p in (prerequisites or []) if str(p).strip()]
-        if clean_name in raw_prereqs or (old_name and old_name in raw_prereqs):
+        if clean_name in raw_prereqs:
             return False, "知识点不能将自身设为前置依赖。"
         clean_prereqs: list[str] = []
         for p in raw_prereqs:
             if p in valid_names and p not in clean_prereqs:
                 clean_prereqs.append(p)
 
-        if has_prereq_cycle_zyh(existing_nodes, clean_name, clean_prereqs, old_name=old_name):
+        if has_prereq_cycle_zyh(existing_nodes, clean_name, clean_prereqs):
             return False, "前置依赖存在循环依赖，请调整后再保存。"
 
-        if node_id is None:
-            ids = save_knowledge_nodes_lz(
-                subj,
-                [
-                    {
-                        "name": clean_name,
-                        "description": clean_desc,
-                        "prerequisites": clean_prereqs,
-                        "estimated_hours": hours_val,
-                        "difficulty": diff_val,
-                        "status": "pending",
-                    }
-                ],
-                db_path=db_path,
-            )
-            if ids:
-                bump_data_cache_zyh()
-                return True, f"已新增知识点「{clean_name}」。"
-            return False, "新增知识点失败，请检查输入数据。"
-
-        with closing(sqlite3.connect(db_path, timeout=5)) as conn:
-            conn.execute("PRAGMA foreign_keys=ON")
-            with conn:
-                cur = conn.execute(
-                    "UPDATE knowledge_nodes SET name=?, description=?, prerequisites=?, estimated_hours=?, difficulty=? "
-                    "WHERE id=? AND subject=?",
-                    (
-                        clean_name,
-                        clean_desc,
-                        json.dumps(clean_prereqs, ensure_ascii=False),
-                        hours_val,
-                        diff_val,
-                        int(node_id),
-                        subj,
-                    ),
-                )
-                if cur.rowcount <= 0:
-                    return False, "未找到待更新的知识点。"
-                if old_name and old_name != clean_name:
-                    conn.execute(
-                        "UPDATE daily_tasks SET node_name=? WHERE node_id=?",
-                        (clean_name, int(node_id)),
-                    )
-                    siblings = conn.execute(
-                        "SELECT id, prerequisites FROM knowledge_nodes WHERE subject=? AND id!=?",
-                        (subj, int(node_id)),
-                    ).fetchall()
-                    for sib_id, raw_pre_json in siblings:
-                        try:
-                            pre_list = json.loads(raw_pre_json or "[]")
-                        except ValueError:
-                            pre_list = []
-                        if isinstance(pre_list, list) and old_name in pre_list:
-                            updated_pres = [clean_name if p == old_name else p for p in pre_list]
-                            conn.execute(
-                                "UPDATE knowledge_nodes SET prerequisites=? WHERE id=?",
-                                (json.dumps(updated_pres, ensure_ascii=False), sib_id),
-                            )
-        bump_data_cache_zyh()
-        return True, f"已更新知识点「{clean_name}」。"
+        ids = save_knowledge_nodes_lz(
+            subj,
+            [
+                {
+                    "name": clean_name,
+                    "description": clean_desc,
+                    "prerequisites": clean_prereqs,
+                    "estimated_hours": hours_val,
+                    "difficulty": diff_val,
+                    "status": "pending",
+                }
+            ],
+            db_path=db_path,
+        )
+        if ids:
+            bump_data_cache_zyh()
+            return True, f"已新增知识点「{clean_name}」。"
+        return False, "新增知识点失败，请检查输入数据。"
     except (ImportError, sqlite3.Error, OSError, ValueError, TypeError) as exc:
         LOGGER.warning("保存知识点失败 (%s/%s): %s", subj, clean_name, exc)
         return False, f"保存知识点失败：{exc}"
@@ -774,50 +699,18 @@ def upsert_knowledge_node_zyh(
 def delete_knowledge_node_zyh(
     node_id: int, subject: str, db_path: str = DEFAULT_DB_PATH
 ) -> tuple[bool, str]:
-    """在单事务内级联删除单个知识点，并自动清理其余节点的前置依赖引用。"""
+    """委托后端事务接口删除单个知识点，并自动清理其余节点的前置依赖引用。"""
     subj = str(subject or "").strip()
     if not subj or not isinstance(node_id, int) or node_id <= 0:
         return False, "待删除的知识点参数无效。"
     try:
-        with closing(sqlite3.connect(db_path, timeout=5)) as conn:
-            conn.execute("PRAGMA foreign_keys=ON")
-            with conn:
-                rows = conn.execute(
-                    "SELECT id, name, prerequisites FROM knowledge_nodes WHERE subject=?",
-                    (subj,),
-                ).fetchall()
-                if len(rows) <= 1:
-                    return False, "每个学科至少保留 1 个知识点；如需移除整门学科请使用「删除学科」。"
-                target = next((r for r in rows if r[0] == node_id), None)
-                if target is None:
-                    return False, "未找到该知识点，可能已被删除。"
-                target_name = str(target[1])
+        from core.database import delete_knowledge_node_lz
 
-                for sib_id, _, raw_pre_json in rows:
-                    if sib_id == node_id:
-                        continue
-                    try:
-                        pre_list = json.loads(raw_pre_json or "[]")
-                    except ValueError:
-                        pre_list = []
-                    if isinstance(pre_list, list) and target_name in pre_list:
-                        cleaned_pres = [p for p in pre_list if p != target_name]
-                        conn.execute(
-                            "UPDATE knowledge_nodes SET prerequisites=? WHERE id=?",
-                            (json.dumps(cleaned_pres, ensure_ascii=False), sib_id),
-                        )
-
-                conn.execute("DELETE FROM quiz_records WHERE node_id=?", (node_id,))
-                conn.execute("DELETE FROM daily_tasks WHERE node_id=?", (node_id,))
-                cur = conn.execute(
-                    "DELETE FROM knowledge_nodes WHERE id=? AND subject=?",
-                    (node_id, subj),
-                )
-            if cur.rowcount > 0:
-                bump_data_cache_zyh()
-                return True, f"已删除知识点「{target_name}」。"
-            return False, "删除知识点失败。"
-    except (sqlite3.Error, OSError, ValueError, TypeError) as exc:
+        ok, msg = delete_knowledge_node_lz(int(node_id), subj, db_path=db_path)
+        if ok:
+            bump_data_cache_zyh()
+        return ok, msg
+    except (ImportError, sqlite3.Error, OSError, ValueError, TypeError) as exc:
         LOGGER.warning("删除知识点失败 (id=%s): %s", node_id, exc)
         return False, f"删除知识点失败：{exc}"
 
@@ -849,101 +742,56 @@ def load_global_due_reviews_zyh(db_path: str = DEFAULT_DB_PATH) -> list[dict[str
 
 
 def export_database_backup_json_zyh(db_path: str = DEFAULT_DB_PATH) -> bytes:
-    """导出 SQLite 全部学习数据表为带版本标识的 UTF-8 JSON 备份字节流。"""
-    tables_data: dict[str, list[dict[str, Any]]] = {
-        "resources": [],
-        "knowledge_nodes": [],
-        "daily_tasks": [],
-        "quiz_records": [],
-    }
+    """委托后端一致性快照接口导出全部学习数据表为 UTF-8 JSON 备份字节流。"""
+    payload: dict[str, Any] = {}
     if os.path.exists(db_path):
         try:
-            with closing(sqlite3.connect(db_path, timeout=5)) as conn:
-                conn.row_factory = sqlite3.Row
-                for tbl in tables_data:
-                    rows = conn.execute(f"SELECT * FROM {tbl} ORDER BY id ASC").fetchall()
-                    tables_data[tbl] = [dict(r) for r in rows]
-        except (sqlite3.Error, OSError) as exc:
+            from core.database import export_backup_json_lz
+
+            payload = export_backup_json_lz(db_path=db_path)
+        except (ImportError, sqlite3.Error, OSError, ValueError, TypeError) as exc:
             LOGGER.warning("导出全量 JSON 备份失败: %s", exc)
-    payload = {
-        "app": "CS-Planner",
-        "schema_version": 1,
-        "exported_at": datetime.now().isoformat(timespec="seconds"),
-        "tables": tables_data,
-    }
+    if not isinstance(payload, dict) or not payload.get("tables"):
+        payload = {
+            "app": "CS-Planner",
+            "schema_version": 1,
+            "exported_at": datetime.now().isoformat(timespec="seconds"),
+            "tables": {
+                "resources": [],
+                "knowledge_nodes": [],
+                "daily_tasks": [],
+                "quiz_records": [],
+            },
+        }
     return json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
 
 
 def import_database_backup_json_zyh(
     raw_bytes: bytes, db_path: str = DEFAULT_DB_PATH
 ) -> tuple[bool, str]:
-    """校验并原子恢复全量 JSON 备份文件到 SQLite（失败自动回滚，不破坏现有数据）。"""
+    """校验并委托后端原子恢复全量 JSON 备份文件到 SQLite（失败自动回滚）。"""
     try:
         payload = json.loads(raw_bytes.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError, AttributeError):
         return False, "备份文件不是合法的 UTF-8 JSON。"
 
-    if not isinstance(payload, dict) or payload.get("schema_version") != 1:
-        return False, "备份文件缺少有效的 schema_version（仅支持版本 1）。"
+    if not isinstance(payload, dict):
+        return False, "备份文件格式无效。"
     tables = payload.get("tables")
-    required_tables = ("resources", "knowledge_nodes", "daily_tasks", "quiz_records")
-    if not isinstance(tables, dict) or not all(
-        isinstance(tables.get(t), list) and all(isinstance(r, dict) for r in tables[t])
-        for t in required_tables
-    ):
-        return False, "备份文件表结构不完整，请确认由本系统导出。"
-    if len(tables["knowledge_nodes"]) < 1:
+    if not isinstance(tables, dict) or len(tables.get("knowledge_nodes") or []) < 1:
         return False, "备份文件中至少需包含 1 个知识点，已取消导入。"
 
-    table_cols: dict[str, tuple[str, ...]] = {
-        "resources": (
-            "id", "title", "url", "source", "subject", "description",
-            "stars", "language", "difficulty", "tags", "quality_score",
-            "status", "notes", "updated_at",
-        ),
-        "knowledge_nodes": (
-            "id", "subject", "name", "description", "prerequisites",
-            "estimated_hours", "difficulty", "status", "ef",
-            "interval_days", "repetitions", "last_score",
-            "last_reviewed_at", "next_review_date",
-        ),
-        "daily_tasks": (
-            "id", "subject", "node_id", "node_name", "plan_date",
-            "task_type", "allocated_hours", "priority", "completed", "reason",
-        ),
-        "quiz_records": (
-            "id", "node_id", "score_rate", "total_questions",
-            "correct_count", "wrong_details", "created_at",
-        ),
-    }
-    json_cols = {"tags", "prerequisites", "wrong_details"}
-
     try:
-        from core.database import init_db_lz
+        from core.database import import_backup_json_lz
 
-        init_db_lz(db_path)
-        with closing(sqlite3.connect(db_path, timeout=5)) as conn:
-            conn.execute("PRAGMA foreign_keys=ON")
-            with conn:
-                for del_tbl in ("quiz_records", "daily_tasks", "knowledge_nodes", "resources"):
-                    conn.execute(f"DELETE FROM {del_tbl}")
-                for ins_tbl in ("resources", "knowledge_nodes", "daily_tasks", "quiz_records"):
-                    cols = table_cols[ins_tbl]
-                    placeholders = ",".join("?" for _ in cols)
-                    sql = f"INSERT INTO {ins_tbl} ({','.join(cols)}) VALUES ({placeholders})"
-                    for row in tables[ins_tbl]:
-                        vals = []
-                        for c in cols:
-                            v = row.get(c)
-                            if c in json_cols and isinstance(v, (list, dict)):
-                                v = json.dumps(v, ensure_ascii=False)
-                            vals.append(v)
-                        conn.execute(sql, vals)
+        ok, msg = import_backup_json_lz(payload, db_path=db_path)
+        if not ok:
+            return False, msg
         bump_data_cache_zyh()
         return (
             True,
-            f"已恢复 {len(tables['resources'])} 条资源、{len(tables['knowledge_nodes'])} 个知识点、"
-            f"{len(tables['daily_tasks'])} 条日程与 {len(tables['quiz_records'])} 条测验记录。",
+            f"已恢复 {len(tables.get('resources') or [])} 条资源、{len(tables.get('knowledge_nodes') or [])} 个知识点、"
+            f"{len(tables.get('daily_tasks') or [])} 条日程与 {len(tables.get('quiz_records') or [])} 条测验记录。",
         )
     except (ImportError, sqlite3.Error, OSError, ValueError, TypeError) as exc:
         LOGGER.warning("导入 JSON 备份失败，已自动回滚: %s", exc)

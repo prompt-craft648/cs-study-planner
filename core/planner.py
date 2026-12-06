@@ -31,13 +31,16 @@ def topo_sort_nodes_lz(nodes):
     return ordered
 
 
-def build_plan_lz(subject, daily_hours, start_date, db_path, trigger_reason):
+def build_plan_lz(subject, daily_hours, start_date, db_path, trigger_reason, exam_date=''):
     """事务替换未完成任务，保留已完成任务及其当日已占学时。"""
     connection = None
     try:
         if not isinstance(subject, str) or not subject.strip() or not validate_number_lz(daily_hours, 0.01, 24):
             return {'ok': False, 'adjustments': ['学科或每日学时无效（范围 0.01~24）'], 'tasks': []}
         start = parse_today_lz(start_date)
+        deadline = parse_today_lz(exam_date) if exam_date else None
+        if deadline is not None and deadline < start:
+            return {'ok': False, 'adjustments': ['考试日期早于开始日期'], 'tasks': []}
         nodes = topo_sort_nodes_lz(get_knowledge_nodes_lz(subject, db_path))
         if not nodes:
             return {'ok': False, 'adjustments': ['该学科没有知识点'], 'tasks': []}
@@ -119,6 +122,13 @@ def build_plan_lz(subject, daily_hours, start_date, db_path, trigger_reason):
                     used[stamp] = used.get(stamp, 0) + allocated
                     remaining -= allocated
                 finish[node['name']] = cursor_date
+        if deadline is not None and tasks:
+            last = max(parse_today_lz(task['plan_date']) for task in tasks)
+            if last > deadline:
+                days = (deadline - start).days + 1
+                total_hours = sum(task['allocated_hours'] for task in tasks) + sum(hours for stamp, hours in used.items() if start.isoformat() <= stamp <= deadline.isoformat()) - sum(task['allocated_hours'] for task in tasks if task['plan_date'] <= deadline.isoformat())
+                suggested = max(daily_hours, total_hours / days)
+                adjustments.append(f'考试截止日预警：当前排程超出目标日 {(last-deadline).days} 天，建议每日学时至少 {suggested:.2f}h（预算估算，仍受前置依赖和次日补弱约束）')
         return {'ok': True, 'adjustments': adjustments, 'tasks': tasks}
     except (sqlite3.Error, OSError, TypeError, ValueError, OverflowError):
         return {'ok': False, 'adjustments': ['重排失败，原有日程已保留'], 'tasks': []}
@@ -127,15 +137,15 @@ def build_plan_lz(subject, daily_hours, start_date, db_path, trigger_reason):
             connection.close()
 
 
-def generate_study_plan_lz(subject, daily_hours=2.0, start_date='', db_path=DEFAULT_DB):
+def generate_study_plan_lz(subject, daily_hours=2.0, start_date='', db_path=DEFAULT_DB, exam_date=''):
     """按复习、补弱和拓扑新学顺序生成日程。"""
-    result = build_plan_lz(subject, daily_hours, start_date, db_path, 'initial')
+    result = build_plan_lz(subject, daily_hours, start_date, db_path, 'initial', exam_date=exam_date)
     return {'ok': result['ok'], 'summary': '；'.join(result['adjustments']), 'tasks': result['tasks']}
 
 
-def replan_dynamic_lz(subject, daily_hours, trigger_reason='manual', start_date='', db_path=DEFAULT_DB):
+def replan_dynamic_lz(subject, daily_hours, trigger_reason='manual', start_date='', db_path=DEFAULT_DB, exam_date=''):
     """根据最新学情与每日学时重排，返回可展示的调整原因。"""
-    return build_plan_lz(subject, daily_hours, start_date, db_path, trigger_reason)
+    return build_plan_lz(subject, daily_hours, start_date, db_path, trigger_reason, exam_date=exam_date)
 
 
 def get_study_plan_lz(subject, db_path=DEFAULT_DB):

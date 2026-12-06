@@ -13,3 +13,10 @@ from .forgetting import (calc_sm2_update_lz, apply_quiz_feedback_lz,
                          calc_retention_curve_lz, get_due_review_nodes_lz)
 from .planner import (topo_sort_nodes_lz, generate_study_plan_lz, replan_dynamic_lz,
                       get_study_plan_lz, mark_task_done_lz)
+
+from .fetcher import fetch_gitee_resources_lz, is_spam_description_lz
+from .database import (
+    assign_resource_subject_lz, delete_resource_lz, delete_subject_lz,
+    has_prereq_cycle_lz, update_knowledge_node_lz, delete_knowledge_node_lz,
+    export_backup_json_lz, import_backup_json_lz,
+)

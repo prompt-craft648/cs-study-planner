@@ -105,7 +105,7 @@ def save_resources_lz(resources, db_path=DEFAULT_DB):
                 row.update({key: value for key, value in item.items() if key in row and key != 'id'})
                 if (not isinstance(row['url'], str) or not row['url'].strip()
                         or not isinstance(row['title'], str) or not row['title'].strip()
-                        or row['source'] not in ('github', 'curated', 'local_note')
+                        or row['source'] not in ('github', 'gitee', 'curated', 'local_note')
                         or row['difficulty'] not in ('beginner', 'intermediate', 'advanced')
                         or row['status'] not in ('todo', 'learning', 'done')
                         or not isinstance(row['tags'], list)
@@ -362,6 +362,214 @@ def seed_demo_data_lz(db_path=DEFAULT_DB):
         return counts
     except (sqlite3.Error, OSError, TypeError, ValueError, KeyError):
         return {}
+    finally:
+        if connection is not None:
+            connection.close()
+
+
+def assign_resource_subject_lz(resource_id, target_subject, db_path=DEFAULT_DB):
+    """更新资源学科归属，空字符串表示未归类。"""
+    if not isinstance(target_subject, str):
+        return False
+    return mutate_resource_lz('UPDATE resources SET subject=? WHERE id=?',
+                              (target_subject.strip(), resource_id), db_path)
+
+
+def delete_resource_lz(resource_id, db_path=DEFAULT_DB):
+    """按 ID 删除资源，记录不存在返回 False。"""
+    return mutate_resource_lz('DELETE FROM resources WHERE id=?', (resource_id,), db_path)
+
+
+def mutate_resource_lz(sql, parameters, db_path):
+    """以单事务执行内部资源变更并确保连接关闭。"""
+    connection = None
+    try:
+        connection = connect_lz(db_path)
+        with connection:
+            return connection.execute(sql, parameters).rowcount > 0
+    except (sqlite3.Error, OSError, TypeError, ValueError):
+        return False
+    finally:
+        if connection is not None:
+            connection.close()
+
+
+def delete_subject_lz(subject, db_path=DEFAULT_DB):
+    """原子删除学科的测验、任务和节点；保留独立收藏资源。"""
+    connection = None
+    try:
+        if not isinstance(subject, str) or not subject.strip():
+            return False
+        connection = connect_lz(db_path)
+        with connection:
+            connection.execute('DELETE FROM quiz_records WHERE node_id IN (SELECT id FROM knowledge_nodes WHERE subject=?)', (subject,))
+            connection.execute('DELETE FROM daily_tasks WHERE subject=? OR node_id IN (SELECT id FROM knowledge_nodes WHERE subject=?)', (subject, subject))
+            return connection.execute('DELETE FROM knowledge_nodes WHERE subject=?', (subject,)).rowcount > 0
+    except (sqlite3.Error, OSError, TypeError, ValueError):
+        return False
+    finally:
+        if connection is not None:
+            connection.close()
+
+
+def has_prereq_cycle_lz(nodes, target_name, new_prereqs, old_name=''):
+    """模拟节点新增或改名，使用迭代 DFS 检查环，避免深递归溢出。"""
+    if not isinstance(nodes, list) or not isinstance(new_prereqs, list):
+        return True
+    graph = {}
+    for node in nodes:
+        if not isinstance(node, dict) or not isinstance(node.get('name'), str):
+            return True
+        name = target_name if old_name and node['name'] == old_name else node['name']
+        deps = node.get('prerequisites', [])
+        if not isinstance(deps, list) or not all(isinstance(dep, str) for dep in deps):
+            return True
+        graph[name] = [target_name if old_name and dep == old_name else dep for dep in deps]
+    graph[target_name] = new_prereqs
+    state = {}
+    for root in graph:
+        stack = [(root, False)]
+        while stack:
+            name, leaving = stack.pop()
+            if leaving:
+                state[name] = 2
+                continue
+            if state.get(name) == 1:
+                return True
+            if state.get(name) == 2:
+                continue
+            state[name] = 1
+            stack.append((name, True))
+            stack.extend((dep, False) for dep in graph.get(name, []) if dep in graph)
+    return False
+
+
+def update_knowledge_node_lz(node_id, subject, name, description, prerequisites, estimated_hours, difficulty, db_path=DEFAULT_DB):
+    """事务更新节点，检查重名、前置引用和环路，同步改名引用与日程。"""
+    connection = None
+    try:
+        if (not isinstance(subject, str) or not subject.strip() or not isinstance(name, str) or not name.strip()
+                or not isinstance(description, str) or not isinstance(prerequisites, list)
+                or not all(isinstance(dep, str) for dep in prerequisites)
+                or not validate_number_lz(estimated_hours, 0.5, 20)
+                or not isinstance(difficulty, int) or not validate_number_lz(difficulty, 1, 5)):
+            return False, '节点参数无效'
+        subject, name = subject.strip(), name.strip()
+        prerequisites = list(dict.fromkeys(dep.strip() for dep in prerequisites if dep.strip()))
+        connection = connect_lz(db_path)
+        with connection:
+            connection.execute('BEGIN IMMEDIATE')
+            nodes = [decode_row_lz(row, ('prerequisites',)) for row in connection.execute('SELECT * FROM knowledge_nodes WHERE subject=?', (subject,))]
+            target = next((row for row in nodes if row['id'] == node_id), None)
+            if target is None:
+                return False, '知识点不存在'
+            old = target['name']
+            if any(row['name'] == name and row['id'] != node_id for row in nodes):
+                return False, '知识点重名'
+            names = {row['name'] for row in nodes}
+            if any(dep not in names or dep in (old, name) for dep in prerequisites):
+                return False, '前置引用无效或引用自身'
+            if has_prereq_cycle_lz(nodes, name, prerequisites, old):
+                return False, '前置依赖成环'
+            connection.execute('UPDATE knowledge_nodes SET name=?,description=?,prerequisites=?,estimated_hours=?,difficulty=? WHERE id=?',
+                (name, description, json.dumps(prerequisites, ensure_ascii=False), estimated_hours, difficulty, node_id))
+            if name != old:
+                connection.execute('UPDATE daily_tasks SET node_name=? WHERE node_id=?', (name, node_id))
+                for row in nodes:
+                    if row['id'] != node_id and old in row['prerequisites']:
+                        deps = [name if dep == old else dep for dep in row['prerequisites']]
+                        connection.execute('UPDATE knowledge_nodes SET prerequisites=? WHERE id=?', (json.dumps(deps, ensure_ascii=False), row['id']))
+        return True, '知识点更新成功'
+    except (sqlite3.Error, OSError, ValueError, TypeError):
+        return False, '节点更新失败，已回滚'
+    finally:
+        if connection is not None:
+            connection.close()
+
+
+def delete_knowledge_node_lz(node_id, subject, db_path=DEFAULT_DB):
+    """删除节点及关联历史，清理兄弟前置引用并保护学科最后一个节点。"""
+    connection = None
+    try:
+        connection = connect_lz(db_path)
+        with connection:
+            connection.execute('BEGIN IMMEDIATE')
+            nodes = [decode_row_lz(row, ('prerequisites',)) for row in connection.execute('SELECT * FROM knowledge_nodes WHERE subject=?', (subject,))]
+            target = next((row for row in nodes if row['id'] == node_id), None)
+            if target is None:
+                return False, '知识点不存在'
+            if len(nodes) <= 1:
+                return False, '每个学科至少保留一个知识点'
+            connection.execute('DELETE FROM quiz_records WHERE node_id=?', (node_id,))
+            connection.execute('DELETE FROM daily_tasks WHERE node_id=?', (node_id,))
+            for row in nodes:
+                if row['id'] != node_id and target['name'] in row['prerequisites']:
+                    deps = [dep for dep in row['prerequisites'] if dep != target['name']]
+                    connection.execute('UPDATE knowledge_nodes SET prerequisites=? WHERE id=?', (json.dumps(deps, ensure_ascii=False), row['id']))
+            connection.execute('DELETE FROM knowledge_nodes WHERE id=?', (node_id,))
+        return True, '知识点删除成功'
+    except (sqlite3.Error, OSError, TypeError, ValueError):
+        return False, '删除失败，已回滚'
+    finally:
+        if connection is not None:
+            connection.close()
+
+
+def export_backup_json_lz(db_path=DEFAULT_DB):
+    """一致性快照导出四表原始字段，失败返回空字典而非可误用的空备份。"""
+    connection = None
+    try:
+        connection = connect_lz(db_path)
+        with connection:
+            connection.execute('BEGIN')
+            tables = {name: [dict(row) for row in connection.execute(f'SELECT * FROM {name} ORDER BY id')]
+                      for name in ('resources', 'knowledge_nodes', 'daily_tasks', 'quiz_records')}
+        return {'app': 'CS-Planner', 'schema_version': 1,
+                'exported_at': datetime.now().isoformat(timespec='seconds'), 'tables': tables}
+    except (sqlite3.Error, OSError, ValueError, TypeError):
+        return {}
+    finally:
+        if connection is not None:
+            connection.close()
+
+
+def import_backup_json_lz(payload, db_path=DEFAULT_DB):
+    """校验版本、完整列及 JSON 列表后原子恢复四表；任何插入失败均回滚。"""
+    connection = None
+    try:
+        names = ('resources', 'knowledge_nodes', 'daily_tasks', 'quiz_records')
+        if not isinstance(payload, dict) or type(payload.get('schema_version')) is not int or payload['schema_version'] != 1:
+            return False, '备份版本无效'
+        tables = payload.get('tables')
+        if not isinstance(tables, dict) or not all(isinstance(tables.get(name), list) for name in names):
+            return False, '备份表结构不完整'
+        connection = connect_lz(db_path)
+        with connection:
+            connection.execute('BEGIN IMMEDIATE')
+            # 不调用种子初始化，避免恢复失败时改变原库。
+            for statement in SCHEMA.split(';'):
+                if statement.strip():
+                    connection.execute(statement)
+            for name in reversed(names):
+                connection.execute(f'DELETE FROM {name}')
+            for name in names:
+                columns = [row[1] for row in connection.execute(f'PRAGMA table_info({name})')]
+                for raw in tables[name]:
+                    if not isinstance(raw, dict) or set(raw) != set(columns):
+                        raise ValueError('备份列不完整')
+                    row = dict(raw)
+                    if type(row['id']) is not int or row['id'] <= 0:
+                        raise ValueError('ID 无效')
+                    for field in ('tags', 'prerequisites', 'wrong_details'):
+                        if field in row:
+                            decoded = json.loads(row[field]) if isinstance(row[field], str) else row[field]
+                            if not isinstance(decoded, list):
+                                raise ValueError('JSON 列必须为列表')
+                            row[field] = json.dumps(decoded, ensure_ascii=False, allow_nan=False)
+                    connection.execute(f"INSERT INTO {name} ({','.join(columns)}) VALUES ({','.join('?' for _ in columns)})", [row[col] for col in columns])
+        return True, '备份恢复成功'
+    except (sqlite3.Error, OSError, TypeError, ValueError):
+        return False, '备份恢复失败，原数据已保留'
     finally:
         if connection is not None:
             connection.close()

@@ -306,5 +306,209 @@
     "quality_score": 91,
     "status": "todo",
     "notes": "人工精选静态导航；stars 非实时统计，quality_score 为预置演示评分。"
+  },
+  {
+    "title": "自顶向下网络课程资料",
+    "url": "https://gaia.cs.umass.edu/kurose_ross/",
+    "source": "curated",
+    "subject": "计算机网络",
+    "description": "作者提供的网络课程讲义、动画和实验入口。",
+    "stars": 0,
+    "language": "English",
+    "difficulty": "beginner",
+    "tags": [
+      "tutorial",
+      "guide"
+    ],
+    "quality_score": 90,
+    "status": "todo",
+    "notes": "人工精选静态导航；stars 非实时统计，quality_score 为预置评分。"
+  },
+  {
+    "title": "系统方法网络教材",
+    "url": "https://github.com/systemsapproach/book",
+    "source": "curated",
+    "subject": "计算机网络",
+    "description": "开放计算机网络教材，按系统视角介绍协议与网络。",
+    "stars": 0,
+    "language": "English",
+    "difficulty": "beginner",
+    "tags": [
+      "tutorial",
+      "guide"
+    ],
+    "quality_score": 90,
+    "status": "todo",
+    "notes": "人工精选静态导航；stars 非实时统计，quality_score 为预置评分。"
+  },
+  {
+    "title": "Beej Socket 编程指南",
+    "url": "https://beej.us/guide/bgnet/",
+    "source": "curated",
+    "subject": "计算机网络",
+    "description": "使用 C 套接字学习网络编程。",
+    "stars": 0,
+    "language": "English",
+    "difficulty": "intermediate",
+    "tags": [
+      "project",
+      "practice"
+    ],
+    "quality_score": 90,
+    "status": "todo",
+    "notes": "人工精选静态导航；stars 非实时统计，quality_score 为预置评分。"
+  },
+  {
+    "title": "Mininet 网络实验",
+    "url": "https://github.com/mininet/mininet",
+    "source": "curated",
+    "subject": "计算机网络",
+    "description": "通过网络模拟环境练习软件定义网络。",
+    "stars": 0,
+    "language": "English",
+    "difficulty": "advanced",
+    "tags": [
+      "project",
+      "practice"
+    ],
+    "quality_score": 90,
+    "status": "todo",
+    "notes": "人工精选静态导航；stars 非实时统计，quality_score 为预置评分。"
+  },
+  {
+    "title": "Wireshark 项目源码",
+    "url": "https://github.com/wireshark/wireshark",
+    "source": "curated",
+    "subject": "计算机网络",
+    "description": "学习网络协议解析和抓包工具实现。",
+    "stars": 0,
+    "language": "English",
+    "difficulty": "advanced",
+    "tags": [
+      "project",
+      "practice"
+    ],
+    "quality_score": 90,
+    "status": "todo",
+    "notes": "人工精选静态导航；stars 非实时统计，quality_score 为预置评分。"
+  },
+  {
+    "title": "Wireshark 用户指南",
+    "url": "https://www.wireshark.org/docs/wsug_html_chunked/",
+    "source": "curated",
+    "subject": "计算机网络",
+    "description": "官方抓包和协议分析操作文档。",
+    "stars": 0,
+    "language": "English",
+    "difficulty": "intermediate",
+    "tags": [
+      "project",
+      "practice"
+    ],
+    "quality_score": 90,
+    "status": "todo",
+    "notes": "人工精选静态导航；stars 非实时统计，quality_score 为预置评分。"
+  },
+  {
+    "title": "OSTEP 免费教材",
+    "url": "https://pages.cs.wisc.edu/~remzi/OSTEP/",
+    "source": "curated",
+    "subject": "操作系统",
+    "description": "虚拟化、并发和持久化的开放操作系统教材。",
+    "stars": 0,
+    "language": "English",
+    "difficulty": "beginner",
+    "tags": [
+      "tutorial",
+      "guide"
+    ],
+    "quality_score": 90,
+    "status": "todo",
+    "notes": "人工精选静态导航；stars 非实时统计，quality_score 为预置评分。"
+  },
+  {
+    "title": "OSTEP 配套练习",
+    "url": "https://github.com/remzi-arpacidusseau/ostep-homework",
+    "source": "curated",
+    "subject": "操作系统",
+    "description": "教材配套模拟器与练习。",
+    "stars": 0,
+    "language": "English",
+    "difficulty": "beginner",
+    "tags": [
+      "tutorial",
+      "guide"
+    ],
+    "quality_score": 90,
+    "status": "todo",
+    "notes": "人工精选静态导航；stars 非实时统计，quality_score 为预置评分。"
+  },
+  {
+    "title": "OSTEP 课程项目",
+    "url": "https://github.com/remzi-arpacidusseau/ostep-projects",
+    "source": "curated",
+    "subject": "操作系统",
+    "description": "操作系统课程工程练习。",
+    "stars": 0,
+    "language": "English",
+    "difficulty": "intermediate",
+    "tags": [
+      "project",
+      "practice"
+    ],
+    "quality_score": 90,
+    "status": "todo",
+    "notes": "人工精选静态导航；stars 非实时统计，quality_score 为预置评分。"
+  },
+  {
+    "title": "MIT xv6 RISC-V 教学内核",
+    "url": "https://github.com/mit-pdos/xv6-riscv",
+    "source": "curated",
+    "subject": "操作系统",
+    "description": "阅读教学操作系统内核并开展实验。",
+    "stars": 0,
+    "language": "English",
+    "difficulty": "advanced",
+    "tags": [
+      "project",
+      "practice"
+    ],
+    "quality_score": 90,
+    "status": "todo",
+    "notes": "人工精选静态导航；stars 非实时统计，quality_score 为预置评分。"
+  },
+  {
+    "title": "Rust 操作系统教程",
+    "url": "https://os.phil-opp.com/",
+    "source": "curated",
+    "subject": "操作系统",
+    "description": "用 Rust 逐步构建小型操作系统。",
+    "stars": 0,
+    "language": "English",
+    "difficulty": "intermediate",
+    "tags": [
+      "project",
+      "practice"
+    ],
+    "quality_score": 90,
+    "status": "todo",
+    "notes": "人工精选静态导航；stars 非实时统计，quality_score 为预置评分。"
+  },
+  {
+    "title": "树莓派 Rust OS 实验",
+    "url": "https://github.com/rust-embedded/rust-raspberrypi-OS-tutorials",
+    "source": "curated",
+    "subject": "操作系统",
+    "description": "使用 Rust 编写嵌入式操作系统的实践。",
+    "stars": 0,
+    "language": "English",
+    "difficulty": "advanced",
+    "tags": [
+      "project",
+      "practice"
+    ],
+    "quality_score": 90,
+    "status": "todo",
+    "notes": "人工精选静态导航；stars 非实时统计，quality_score 为预置评分。"
   }
 ]

@@ -1,4 +1,11 @@
-"""M1 接口自测：运行 python tests/test_core_lz.py，不接触实际学习数据库。"""
+"""M1 至 M4 自测，使用临时数据库，不接触实际学习记录。
+
+2026-12-06 M4 留痕：增加 Gitee 公开接口与垃圾简介过滤；新增数据库
+事务 CRUD、改名引用同步及版本化备份恢复；增加考试日期诊断；原18条
+精选资源保持不变，新增网络与操作系统12条。模拟成功、超时和回滚场景
+通过；真实 Gitee 请求 ReadTimeout，不能据此声称实时采集验收通过。
+本轮按任务限定仅改 core/、种子文件及本测试，不改前端与 docs/。
+"""
 
 import ast
 import json
@@ -48,7 +55,7 @@ def test_database_lz(db_path):
         assert len(selected) == 7
         names = {node['name'] for node in selected}
         assert all(set(node['prerequisites']) <= names for node in selected)
-    assert len(get_resources_lz(db_path=db_path)) == 18
+    assert len(get_resources_lz(db_path=db_path)) == 30
     for subject in ('Python核心', '数据结构', 'MySQL'):
         resources = get_resources_lz(subject=subject, db_path=db_path)
         assert len(resources) == 6
@@ -137,7 +144,7 @@ def test_conventions_lz():
                     modules = [name.name for name in node.names] if isinstance(node, ast.Import) else [node.module or '']
                     assert all('streamlit' not in module for module in modules)
     with open(os.path.join(root, 'data', 'seed_resources.json'), encoding='utf-8') as stream:
-        assert len(json.load(stream)) == 18
+        assert len(json.load(stream)) == 30
 
 
 def main_lz():
@@ -154,7 +161,8 @@ def main_lz():
         test_fetcher_lz(db_path)
         test_algorithms_lz(db_path)
         test_optimizations_lz(db_path)
-    print('M1/M2/M3 全量自测通过。')
+        test_m4_lz(db_path)
+    print('M1/M2/M3/M4 全量自测通过。')
 
 
 def test_fetcher_lz(db_path):
@@ -178,7 +186,7 @@ def test_fetcher_lz(db_path):
         result = fetcher.search_all_resources_lz('Python', db_path=db_path)
         assert result['source_mode'] == 'live'
         assert len([item for item in result['items'] if item['url'] == raw['html_url']]) == 1
-        assert request.call_args.kwargs['timeout'] == 8
+        assert next(call for call in request.call_args_list if 'api.github.com' in call.args[0]).kwargs['timeout'] == 8
         assert 'User-Agent' in request.call_args.kwargs['headers']
         live_item = next(item for item in result['items'] if item['url'] == raw['html_url'])
         assert isinstance(live_item['id'], int)
@@ -323,6 +331,64 @@ def test_optimizations_lz(db_path):
         with patch.object(fetcher, 'DEFAULT_DB', db_path):
             direct = fetcher.fetch_github_resources_lz('subject probe', 3, '', subject='MySQL')
         assert next(r for r in direct['items'] if r['url'] == raw['html_url'])['subject'] == 'MySQL'
+
+
+def test_m4_lz(db_path):
+    """验证多源独立失败、垃圾过滤、事务 CRUD、备份回滚和考试日期兼容。"""
+    import copy
+    from core import database as db, fetcher, planner
+    assert fetcher.is_spam_description_lz('推广' + '\u3000' * 12)
+    assert not fetcher.is_spam_description_lz('Python 入门指南，包含函数、类与实践。')
+    good = {'name': 'm4-python', 'html_url': 'https://gitee.com/example/m4-python',
+            'description': 'python tutorial', 'stars_count': 30}
+    response = Mock(status_code=200)
+    response.json.return_value = [good, dict(good, name='spam', html_url='https://gitee.com/example/spam', description='\u3000'*20)]
+    with patch.object(fetcher.requests, 'get', return_value=response) as request:
+        result = fetcher.fetch_gitee_resources_lz('python', db_path=db_path, subject='Python核心')
+        assert result['source_mode'] == 'live' and len(result['items']) == 1
+        item = result['items'][0]
+        assert item['source'] == 'gitee' and item['stars'] == 30 and isinstance(item['id'], int)
+        assert request.call_args.kwargs['timeout'] == 6
+    with patch.object(fetcher.requests, 'get', side_effect=fetcher.requests.Timeout()):
+        assert fetcher.fetch_gitee_resources_lz('python', db_path=db_path)['items'] == []
+    with patch.object(fetcher, 'fetch_live_lz', return_value={'ok':False,'source_mode':'cache','message':'github failed','items':[]}), patch.object(fetcher.requests,'get',return_value=response):
+        assert fetcher.search_all_resources_lz('python',db_path=db_path)['source_mode'] == 'live'
+    assert db.assign_resource_subject_lz(item['id'], 'M4资源', db_path)
+    assert db.delete_resource_lz(item['id'], db_path)
+    assert not db.delete_resource_lz(item['id'], db_path)
+    ids = db.save_knowledge_nodes_lz('M4事务', [{'name':'A'}, {'name':'B','prerequisites':['A']}],db_path)
+    assert planner.generate_study_plan_lz('M4事务',db_path=db_path)['ok']
+    assert db.update_knowledge_node_lz(ids[0],'M4事务','改名A','说明',[],1,1,db_path)[0]
+    nodes = db.get_knowledge_nodes_lz('M4事务',db_path)
+    assert nodes[1]['prerequisites'] == ['改名A']
+    assert any(t['node_name']=='改名A' for t in planner.get_study_plan_lz('M4事务',db_path))
+    assert not db.update_knowledge_node_lz(ids[0],'M4事务','改名A','说明',['B'],1,1,db_path)[0]
+    assert not db.update_knowledge_node_lz(ids[0],'M4事务','B','说明',[],1,1,db_path)[0]
+    assert db.save_quiz_record_lz(ids[0],1,1,1,[],db_path)
+    assert db.delete_knowledge_node_lz(ids[0],'M4事务',db_path)[0]
+    assert db.get_knowledge_nodes_lz('M4事务',db_path)[0]['prerequisites'] == []
+    assert not db.delete_knowledge_node_lz(ids[1],'M4事务',db_path)[0]
+    # 前面的损坏缓存测试故意写入了非法 tags；先还原，再验证合法备份往返。
+    with closing(sqlite3.connect(db_path)) as connection, connection:
+        connection.execute("UPDATE resources SET tags='[]' WHERE id=1")
+    backup = db.export_backup_json_lz(db_path)
+    assert db.import_backup_json_lz(backup,db_path)[0]
+    assert db.export_backup_json_lz(db_path)['tables'] == backup['tables']
+    broken = copy.deepcopy(backup)
+    broken['tables']['quiz_records'][0]['node_id'] = 999999
+    assert not db.import_backup_json_lz(broken,db_path)[0]
+    assert db.export_backup_json_lz(db_path)['tables'] == backup['tables']
+    broken = copy.deepcopy(backup); broken['schema_version']=2
+    assert not db.import_backup_json_lz(broken,db_path)[0]
+    assert db.delete_subject_lz('M4事务',db_path)
+    assert db.get_knowledge_nodes_lz('M4事务',db_path) == []
+    db.save_knowledge_nodes_lz('M4考试',[{'name':'大任务','estimated_hours':10}],db_path)
+    result=planner.replan_dynamic_lz('M4考试',2,start_date='2026-12-06',db_path=db_path,exam_date='2026-12-07')
+    assert result['ok'] and any('考试截止日预警' in text for text in result['adjustments'])
+    old=planner.get_study_plan_lz('M4考试',db_path)
+    assert not planner.replan_dynamic_lz('M4考试',2,db_path=db_path,exam_date='bad')['ok']
+    assert old == planner.get_study_plan_lz('M4考试',db_path)
+    assert '考试截止日预警' in planner.generate_study_plan_lz('M4考试',2,'2026-12-06',db_path,exam_date='2026-12-07')['summary']
 
 
 if __name__ == '__main__':

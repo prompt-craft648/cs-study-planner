@@ -45,6 +45,8 @@ def score_resource_quality_lz(item, keyword):
     """以热度 40 分、180 天活跃度 25 分和关键词匹配 35 分评分。"""
     if not isinstance(item, dict):
         return 0.0
+    if is_spam_description_lz(item.get('description', '')):
+        return 0.0
     try:
         stars = max(0, int(item.get('stargazers_count', item.get('stars', 0)) or 0))
         popularity = min(1, math.log1p(stars) / math.log1p(100000))
@@ -128,6 +130,8 @@ def fetch_live_lz(keyword, limit, token, db_path, subject=''):
         for raw in payload['items']:
             if not isinstance(raw, dict) or not isinstance(raw.get('html_url'), str) or not raw.get('name'):
                 continue
+            if is_spam_description_lz(raw.get('description', '')):
+                continue
             tags = raw.get('topics') or []
             tags = [tag for tag in tags if isinstance(tag, str)] if isinstance(tags, list) else []
             items.append({'title': str(raw.get('full_name') or raw['name']), 'url': raw['html_url'],
@@ -171,6 +175,13 @@ def search_all_resources_lz(keyword, limit=15, prefer_live=True, db_path=DEFAULT
     local = cached_resources_lz(keyword, limit, db_path)
     result = fetch_live_lz(keyword, limit, '', db_path, subject=subject) if prefer_live else {
         'ok': bool(local), 'source_mode': 'cache', 'message': '使用本地资源', 'items': []}
+    if prefer_live:
+        gitee = fetch_gitee_resources_lz(keyword, limit=min(limit, 8), db_path=db_path, subject=subject)
+        if gitee['source_mode'] == 'live':
+            result['source_mode'] = 'live'
+            result['ok'] = True
+            result['message'] += '；已获取 Gitee 实时资源'
+        result['items'] += gitee['items']
     result['items'] = merge_resources_lz(result['items'] + local, limit)
     result['ok'] = bool(result['items']) or result['ok']
     return result
@@ -197,3 +208,56 @@ def recommend_resources_lz(node_id, top_k=6, db_path=DEFAULT_DB):
     ranked.sort(key=lambda pair: pair[0], reverse=True)
     return {'strategy': strategy, 'node_name': node['name'],
             'items': [pair[1] for pair in ranked[:normalize_limit_lz(top_k, 6)]]}
+
+
+def is_spam_description_lz(text):
+    """识别全角空格填充和超长重复 SEO 简介，避免垃圾仓参与评分与缓存。"""
+    if not isinstance(text, str):
+        return False
+    if text.count('\u3000') >= 8 or len(text) > 2000:
+        return True
+    if len(text) > 200 and len(set(text)) / len(text) < 0.05:
+        return True
+    return False
+
+
+def fetch_gitee_resources_lz(keyword, limit=8, db_path=DEFAULT_DB, subject=''):
+    """免密钥检索 Gitee 并缓存；失败返回空 items，不影响其他资源源。"""
+    empty = {'ok': False, 'source_mode': 'cache', 'message': 'Gitee 暂不可用', 'items': []}
+    if not isinstance(keyword, str) or not keyword.strip() or requests is None:
+        return empty
+    try:
+        response = requests.get('https://gitee.com/api/v5/search/repositories',
+            params={'q': keyword.strip(), 'sort': 'stars_count', 'order': 'desc',
+                    'per_page': normalize_limit_lz(limit, 8)},
+            headers={'User-Agent': 'CS-Study-Planner'}, timeout=6)
+        response.raise_for_status()
+        payload = response.json()
+        if not isinstance(payload, list):
+            return empty
+        items = []
+        for raw in payload:
+            if not isinstance(raw, dict) or not raw.get('name') or not isinstance(raw.get('html_url'), str):
+                continue
+            if is_spam_description_lz(raw.get('description', '')):
+                continue
+            try:
+                stars = max(0, int(raw.get('stargazers_count', raw.get('stars_count', 0)) or 0))
+            except (ValueError, TypeError, OverflowError):
+                continue
+            normalized = dict(raw, stars=stars)
+            items.append({'title': str(raw.get('full_name') or raw['name']), 'url': raw['html_url'],
+                'source': 'gitee', 'subject': subject.strip() if isinstance(subject, str) and subject.strip() else keyword.strip(),
+                'description': str(raw.get('description') or '').strip(), 'stars': stars,
+                'language': str(raw.get('language') or ''), 'difficulty': 'beginner',
+                'tags': ['guide'], 'quality_score': score_resource_quality_lz(normalized, keyword),
+                'updated_at': str(raw.get('pushed_at') or raw.get('updated_at') or '')})
+        init_db_lz(db_path)
+        saved = save_resources_lz(items, db_path)
+        cached = {row['url']: row for row in get_resources_lz(db_path=db_path)}
+        items = [cached.get(row['url'], row) for row in items]
+        return {'ok': True, 'source_mode': 'live',
+                'message': '已获取 Gitee 实时资源' if saved == len(items) else 'Gitee 获取成功，部分缓存失败',
+                'items': merge_resources_lz(items, normalize_limit_lz(limit, 8))}
+    except Exception:
+        return empty

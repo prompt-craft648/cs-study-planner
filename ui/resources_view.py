@@ -329,7 +329,7 @@ def render_resources_browser_fragment_zyh(
             ):
                 open_import_resource_dialog_zyh(subject)
 
-        hot_topics = ["Python", "数据结构", "MySQL", "计算机网络", "操作系统", "算法"]
+        hot_topics = ["Python", "数据结构", "MySQL", "计算机网络", "操作系统", "算法", "PyTorch", "Linux"]
         picked_hot = st.pills(
             "热门技术快捷检索",
             options=hot_topics,

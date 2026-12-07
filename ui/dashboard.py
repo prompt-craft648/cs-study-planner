@@ -15,11 +15,13 @@ import streamlit as st
 from services.data_bridge import (
     QUIZ_WEAK_THRESHOLD,
     RETENTION_ALERT_THRESHOLD,
+    load_critical_path_zyh,
     load_due_reviews_zyh,
     load_global_due_reviews_zyh,
     load_global_study_stats_zyh,
     load_recommended_resources_zyh,
     load_retention_curve_zyh,
+    load_review_forecast_zyh,
 )
 from ui.styles import (
     format_node_status_zyh,
@@ -619,6 +621,59 @@ def build_daily_workload_figure_zyh(
     }
 
 
+def build_review_forecast_figure_zyh(forecast: list[dict[str, Any]]) -> dict[str, Any]:
+    """构建未来 7 天全站/单科每日到期与高危遗忘复习积压预测柱状图（Apache ECharts）。"""
+    pal = get_chart_palette_zyh()
+    rows = forecast or []
+    df = pd.DataFrame(
+        {
+            "日期": [str(r.get("date", ""))[5:] if len(str(r.get("date", ""))) >= 10 else str(r.get("date", "")) for r in rows] or ["暂无"],
+            "待复习节点数": [int(r.get("due_count", 0) or 0) for r in rows] or [0],
+        }
+    )
+    return {
+        "backgroundColor": "transparent",
+        "tooltip": {"trigger": "axis", "axisPointer": {"type": "shadow"}},
+        "grid": {"left": 44, "right": 18, "top": 24, "bottom": 30},
+        "dataset": {"source": df},
+        "xAxis": {
+            "type": "category",
+            "axisLine": {"lineStyle": {"color": pal["axis"]}},
+            "axisLabel": {"color": pal["muted"], "fontSize": 11},
+        },
+        "yAxis": {
+            "type": "value",
+            "minInterval": 1,
+            "name": "积压数(个)",
+            "nameTextStyle": {"color": pal["muted"], "fontSize": 11},
+            "axisLabel": {"color": pal["muted"], "fontSize": 11},
+            "splitLine": {"lineStyle": {"color": pal["grid"], "type": "dashed"}},
+        },
+        "series": [
+            {
+                "name": "待复习节点数",
+                "type": "bar",
+                "barMaxWidth": 28,
+                "encode": {"x": "日期", "y": "待复习节点数"},
+                "itemStyle": {
+                    "borderRadius": [6, 6, 0, 0],
+                    "color": {
+                        "type": "linear",
+                        "x": 0,
+                        "y": 0,
+                        "x2": 0,
+                        "y2": 1,
+                        "colorStops": [
+                            {"offset": 0, "color": "#EA580C"},
+                            {"offset": 1, "color": "#FDBA74"},
+                        ],
+                    },
+                },
+            }
+        ],
+    }
+
+
 def render_dashboard_recs_panel_zyh(
     subject: str, nodes: list[dict[str, Any]], db_connected: bool
 ) -> None:
@@ -774,6 +829,13 @@ def render_dashboard_detail_fragment_zyh(
                                 st.session_state["pending_quiz_view"] = "在线自测"
                                 st.session_state["pending_switch_page"] = "AI 刷题与错题本"
                                 st.rerun(scope="app")
+
+                cp = load_critical_path_zyh(nodes)
+                if cp.get("path") and not cp.get("has_cycle"):
+                    chain_txt = " → ".join(cp["path"])
+                    st.caption(
+                        f":violet-badge[:material/route: DAG 关键路径] 理论最长前置依赖链路共 **{cp['total_hours']:g}h**：{chain_txt}"
+                    )
             else:
                 st.caption("暂无知识点拓扑数据。")
 
@@ -891,6 +953,22 @@ def render_dashboard_detail_fragment_zyh(
                     height=280,
                     alt=f"{subject}每日学习学时负荷与完成进度分布图",
                 )
+
+        if db_connected:
+            forecast_rows = load_review_forecast_zyh(subject="", days=7)
+            if forecast_rows:
+                peak_row = max(forecast_rows, key=lambda r: int(r.get("due_count", 0)))
+                with st.container(border=True):
+                    st.markdown("##### :material/event_upcoming: 未来 7 天全站复习压力预测（SM-2 积压预警）")
+                    st.caption(
+                        f"假设期间暂未复习时的每日待复习积压走势；预计高峰日为 **{peak_row.get('date', '')}**"
+                        f"（积压 **{peak_row.get('due_count', 0)}** 个节点），建议提前分摊复习。"
+                    )
+                    st.echarts_chart(
+                        build_review_forecast_figure_zyh(forecast_rows),
+                        height=220,
+                        alt="未来7天全站每日高危遗忘与到期复习节点积压预测图",
+                    )
 
         per_rows = g_stats.get("per_subject") or []
         if per_rows:

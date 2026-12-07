@@ -8,9 +8,8 @@
 """
 
 from collections import OrderedDict
-from contextlib import closing
 import copy
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 import json
 import logging
 import os
@@ -297,7 +296,7 @@ def persist_quiz_attempt_zyh(
 def load_tasks_zyh(
     subject: str, daily_hours: float = 2.0, db_path: str = DEFAULT_DB_PATH
 ) -> list[dict[str, Any]]:
-    """加载指定学科动态学习日程（带 mtime 缓存）：优先 core.planner，其次只读 SQLite，最后 Mock 兜底。"""
+    """加载指定学科动态学习日程（带 mtime 缓存）：直接委托 core.planner，失败时降级 Mock 兜底。"""
     ckey = ("tasks", subject, get_db_cache_token_zyh(db_path))
     hit, cached = get_cached_value_zyh(ckey)
     if hit:
@@ -311,21 +310,6 @@ def load_tasks_zyh(
             return rows
     except (ImportError, sqlite3.Error, OSError, ValueError, TypeError) as exc:
         LOGGER.warning("调用 core.planner.get_study_plan_lz 失败: %s", exc)
-
-    try:
-        if os.path.exists(db_path):
-            with closing(sqlite3.connect(db_path, timeout=5)) as conn:
-                conn.row_factory = sqlite3.Row
-                rows = conn.execute(
-                    "SELECT * FROM daily_tasks WHERE subject=? ORDER BY plan_date ASC, priority ASC, id ASC",
-                    (subject,),
-                ).fetchall()
-                if rows:
-                    res = [dict(r) for r in rows]
-                    set_cached_value_zyh(ckey, res)
-                    return res
-    except (sqlite3.Error, OSError) as exc:
-        LOGGER.warning("只读查询 daily_tasks 失败: %s", exc)
 
     return get_mock_plan_zyh(subject, daily_hours)
 
@@ -561,21 +545,19 @@ def toggle_task_done_zyh(
     db_path: str = DEFAULT_DB_PATH,
     node_id: int | None = None,
 ) -> bool:
-    """直连 M3 任务打卡持久化接口，完成新学任务时自动将未开始节点推进为学习中。"""
+    """直连 M5 事务任务打卡接口，完成任务时同事务将未开始节点推进为学习中（零裸 SQL）。"""
     try:
         from core.planner import mark_task_done_lz
 
-        ok = bool(mark_task_done_lz(int(task_id), bool(completed), db_path=db_path))
-        if ok and completed and isinstance(node_id, int) and node_id > 0:
-            try:
-                with closing(sqlite3.connect(db_path, timeout=5)) as conn:
-                    with conn:
-                        conn.execute(
-                            "UPDATE knowledge_nodes SET status='learning' WHERE id=? AND status='pending'",
-                            (node_id,),
-                        )
-            except sqlite3.Error as exc:
-                LOGGER.warning("打卡联动更新节点状态失败 (node_id=%s): %s", node_id, exc)
+        promote = bool(completed and isinstance(node_id, int) and node_id > 0)
+        ok = bool(
+            mark_task_done_lz(
+                int(task_id),
+                bool(completed),
+                db_path=db_path,
+                promote_pending=promote,
+            )
+        )
         if ok:
             bump_data_cache_zyh()
         return ok
@@ -793,134 +775,106 @@ def batch_toggle_tasks_done_zyh(
     completed: bool = True,
     db_path: str = DEFAULT_DB_PATH,
 ) -> int:
-    """批量打卡或取消完成多条日程任务，返回成功更新的任务条数。"""
-    updated = 0
-    for item in tasks or []:
-        tid = item.get("id")
-        if not isinstance(tid, int) or tid <= 0:
-            continue
-        if bool(item.get("completed")) == bool(completed):
-            continue
-        nid = item.get("node_id") if isinstance(item.get("node_id"), int) else None
-        if toggle_task_done_zyh(tid, completed, db_path=db_path, node_id=nid):
-            updated += 1
-    return updated
+    """委托 M5 单事务批量打卡接口原子更新多条日程任务，返回成功更新条数。"""
+    target_ids = [
+        int(item["id"])
+        for item in (tasks or [])
+        if isinstance(item.get("id"), int)
+        and int(item["id"]) > 0
+        and bool(item.get("completed")) != bool(completed)
+    ]
+    if not target_ids:
+        return 0
+    try:
+        from core.planner import batch_mark_tasks_done_lz
+
+        updated = int(
+            batch_mark_tasks_done_lz(
+                target_ids,
+                completed=bool(completed),
+                db_path=db_path,
+                promote_pending=True,
+            )
+        )
+        if updated > 0:
+            bump_data_cache_zyh()
+        return updated
+    except (ImportError, sqlite3.Error, OSError, ValueError, TypeError) as exc:
+        LOGGER.warning("批量任务打卡失败: %s", exc)
+        return 0
 
 
 def load_global_study_stats_zyh(db_path: str = DEFAULT_DB_PATH) -> dict[str, Any]:
-    """跨全部学科聚合掌握率、平均熟练度、已完成学时、错题总数与连续活跃学习天数（带 LRU 缓存）。"""
+    """委托 M5 一致性快照聚合接口获取全站各学科统计与连续活跃天数（带 LRU 缓存）。"""
     today_iso = date.today().isoformat()
     ckey = ("global_stats", today_iso, get_db_cache_token_zyh(db_path))
     hit, cached = get_cached_value_zyh(ckey)
     if hit:
         return cached
 
-    subjects, connected = load_subjects_zyh(db_path=db_path)
-    per_subject: list[dict[str, Any]] = []
-    active_dates: set[str] = set()
+    try:
+        from core.database import get_global_study_stats_lz
+
+        stats = get_global_study_stats_lz(today=today_iso, db_path=db_path)
+        if isinstance(stats, dict) and stats.get("subject_count", 0) > 0:
+            summary = dict(stats)
+            summary["db_connected"] = True
+            set_cached_value_zyh(ckey, summary)
+            return summary
+    except (ImportError, sqlite3.Error, OSError, ValueError, TypeError) as exc:
+        LOGGER.warning("调用 get_global_study_stats_lz 失败，降级离线统计: %s", exc)
+
+    subjects = get_demo_subjects_zyh()
+    per_subject = []
     total_nodes = 0
     total_mastered = 0
-    total_weak = 0
-    total_done_tasks = 0
-    total_tasks = 0
-    total_done_hours = 0.0
-    total_quizzes = 0
-    total_wrongs = 0
-
     for subj in subjects:
-        s_nodes = load_nodes_zyh(subj, db_path=db_path)
-        s_tasks = load_tasks_zyh(subj, db_path=db_path)
-        s_quizzes = load_quiz_history_zyh(subject=subj, db_path=db_path)
-        s_due = load_due_reviews_zyh(subj, db_path=db_path) if connected else []
-
-        n_cnt = len(s_nodes)
+        s_nodes = get_mock_nodes_zyh(subj)
         m_cnt = sum(1 for n in s_nodes if n.get("status") == "mastered")
         w_cnt = sum(1 for n in s_nodes if n.get("status") == "weak")
-        started_cnt = sum(1 for n in s_nodes if n.get("status") != "pending")
-        avg_ef = round(sum(float(n.get("ef", 2.5)) for n in s_nodes) / n_cnt, 2) if n_cnt else 2.5
-        avg_quiz = (
-            round(sum(float(q.get("score_rate", 0.0)) for q in s_quizzes) / len(s_quizzes) * 100, 1)
-            if s_quizzes
-            else 0.0
-        )
-        done_t = [t for t in s_tasks if t.get("completed")]
-        done_h = round(sum(float(t.get("allocated_hours", 0.0)) for t in done_t), 2)
-        wrong_cnt = sum(len(q.get("wrong_details") or []) for q in s_quizzes)
-
-        for n in s_nodes:
-            lr = str(n.get("last_reviewed_at") or "").strip()[:10]
-            if len(lr) == 10:
-                active_dates.add(lr)
-        for t in done_t:
-            pd_str = str(t.get("plan_date") or "").strip()[:10]
-            if len(pd_str) == 10:
-                active_dates.add(pd_str)
-        for q in s_quizzes:
-            cd_str = str(q.get("created_at") or "").strip()[:10]
-            if len(cd_str) == 10:
-                active_dates.add(cd_str)
-
+        n_cnt = len(s_nodes)
+        total_nodes += n_cnt
+        total_mastered += m_cnt
         per_subject.append(
             {
                 "subject": subj,
                 "node_count": n_cnt,
                 "mastered_count": m_cnt,
                 "weak_count": w_cnt,
-                "due_count": len(s_due),
+                "due_count": 0,
                 "mastery_pct": round(m_cnt / n_cnt * 100, 1) if n_cnt else 0.0,
-                "coverage_pct": round(started_cnt / n_cnt * 100, 1) if n_cnt else 0.0,
-                "avg_ef": avg_ef,
-                "avg_quiz_pct": avg_quiz,
-                "quiz_count": len(s_quizzes),
-                "wrong_count": wrong_cnt,
-                "done_tasks": len(done_t),
-                "total_tasks": len(s_tasks),
-                "done_hours": done_h,
+                "coverage_pct": round(sum(1 for n in s_nodes if n.get("status") != "pending") / n_cnt * 100, 1) if n_cnt else 0.0,
+                "avg_ef": 2.35,
+                "avg_quiz_pct": 40.0,
+                "quiz_count": 1,
+                "wrong_count": 1,
+                "done_tasks": 0,
+                "total_tasks": max(0, n_cnt - m_cnt),
+                "done_hours": 0.0,
             }
         )
-
-        total_nodes += n_cnt
-        total_mastered += m_cnt
-        total_weak += w_cnt
-        total_done_tasks += len(done_t)
-        total_tasks += len(s_tasks)
-        total_done_hours += done_h
-        total_quizzes += len(s_quizzes)
-        total_wrongs += wrong_cnt
-
-    # 计算截至今日或昨日的连续学习活跃天数
-    streak = 0
-    cursor = date.today()
-    if cursor.isoformat() not in active_dates and (cursor - timedelta(days=1)).isoformat() in active_dates:
-        cursor = cursor - timedelta(days=1)
-    while cursor.isoformat() in active_dates:
-        streak += 1
-        cursor -= timedelta(days=1)
-
-    summary = {
-        "db_connected": connected,
+    return {
+        "db_connected": False,
         "subject_count": len(subjects),
         "total_nodes": total_nodes,
         "total_mastered": total_mastered,
-        "total_weak": total_weak,
+        "total_weak": len(subjects),
         "global_mastery_pct": round(total_mastered / total_nodes * 100, 1) if total_nodes else 0.0,
-        "total_done_tasks": total_done_tasks,
-        "total_tasks": total_tasks,
-        "total_done_hours": round(total_done_hours, 2),
-        "total_quizzes": total_quizzes,
-        "total_wrongs": total_wrongs,
-        "active_days": len(active_dates),
-        "streak_days": streak,
+        "total_done_tasks": 0,
+        "total_tasks": sum(r["total_tasks"] for r in per_subject),
+        "total_done_hours": 0.0,
+        "total_quizzes": len(subjects),
+        "total_wrongs": len(subjects),
+        "active_days": 0,
+        "streak_days": 0,
         "per_subject": per_subject,
     }
-    set_cached_value_zyh(ckey, summary)
-    return summary
 
 
 def get_database_overview_zyh(db_path: str = DEFAULT_DB_PATH) -> dict[str, Any]:
-    """统计本地 SQLite 数据库文件体积与四张核心业务表行数，用于系统状态自检面板。"""
-    overview: dict[str, Any] = {
-        "exists": os.path.exists(db_path),
+    """委托 M5 后端接口统计 SQLite 体积与四张业务表行数（零裸 SQL）。"""
+    fallback = {
+        "exists": False,
         "size_kb": 0.0,
         "subjects": 0,
         "resources": 0,
@@ -928,16 +882,75 @@ def get_database_overview_zyh(db_path: str = DEFAULT_DB_PATH) -> dict[str, Any]:
         "daily_tasks": 0,
         "quiz_records": 0,
     }
-    if not overview["exists"]:
-        return overview
     try:
-        overview["size_kb"] = round(os.path.getsize(db_path) / 1024.0, 1)
-        with closing(sqlite3.connect(db_path, timeout=5)) as conn:
-            for tbl in ("resources", "knowledge_nodes", "daily_tasks", "quiz_records"):
-                overview[tbl] = int(conn.execute(f"SELECT COUNT(*) FROM {tbl}").fetchone()[0])
-            overview["subjects"] = int(
-                conn.execute("SELECT COUNT(DISTINCT subject) FROM knowledge_nodes").fetchone()[0]
-            )
-    except (sqlite3.Error, OSError) as exc:
-        LOGGER.warning("统计数据库概览失败: %s", exc)
-    return overview
+        from core.database import get_db_overview_lz
+
+        res = get_db_overview_lz(db_path=db_path)
+        if isinstance(res, dict) and "exists" in res:
+            return res
+    except (ImportError, sqlite3.Error, OSError, ValueError, TypeError) as exc:
+        LOGGER.warning("调用 get_db_overview_lz 失败: %s", exc)
+    return fallback
+
+
+def load_review_forecast_zyh(
+    subject: str = "",
+    days: int = 7,
+    today: str = "",
+    db_path: str = DEFAULT_DB_PATH,
+) -> list[dict[str, Any]]:
+    """委托 M5 后端接口预测未来 N 天每日到期/高危复习节点积压分布（带 LRU 缓存）。"""
+    today_key = today or date.today().isoformat()
+    ckey = ("review_forecast", subject, int(days), today_key, get_db_cache_token_zyh(db_path))
+    hit, cached = get_cached_value_zyh(ckey)
+    if hit:
+        return cached
+    try:
+        from core.forgetting import get_review_forecast_lz
+
+        rows = get_review_forecast_lz(subject=subject, days=int(days), today=today, db_path=db_path)
+        if isinstance(rows, list):
+            set_cached_value_zyh(ckey, rows)
+            return rows
+    except (ImportError, sqlite3.Error, OSError, ValueError, TypeError) as exc:
+        LOGGER.warning("调用 get_review_forecast_lz 失败: %s", exc)
+    return []
+
+
+def load_critical_path_zyh(nodes: list[dict[str, Any]]) -> dict[str, Any]:
+    """委托 M5 DAG 最长学时关键路径算法，计算学科瓶颈学习链路与理论最短依赖工期。"""
+    empty = {"total_hours": 0.0, "path": [], "has_cycle": False}
+    if not nodes:
+        return empty
+    try:
+        from core.planner import calc_critical_path_lz
+
+        res = calc_critical_path_lz(nodes)
+        if isinstance(res, dict) and "path" in res:
+            return res
+    except (ImportError, ValueError, TypeError) as exc:
+        LOGGER.warning("调用 calc_critical_path_lz 失败: %s", exc)
+    return empty
+
+
+def load_overdue_tasks_zyh(
+    subject: str = "",
+    today: str = "",
+    db_path: str = DEFAULT_DB_PATH,
+) -> list[dict[str, Any]]:
+    """委托 M5 逾期任务统一查询接口，返回指定学科或全站已逾期未完成任务（带 LRU 缓存）。"""
+    today_key = today or date.today().isoformat()
+    ckey = ("overdue_tasks", subject, today_key, get_db_cache_token_zyh(db_path))
+    hit, cached = get_cached_value_zyh(ckey)
+    if hit:
+        return cached
+    try:
+        from core.planner import get_overdue_tasks_lz
+
+        rows = get_overdue_tasks_lz(subject=subject, today=today, db_path=db_path)
+        if isinstance(rows, list):
+            set_cached_value_zyh(ckey, rows)
+            return rows
+    except (ImportError, sqlite3.Error, OSError, ValueError, TypeError) as exc:
+        LOGGER.warning("调用 get_overdue_tasks_lz 失败: %s", exc)
+    return []

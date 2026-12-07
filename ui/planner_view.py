@@ -18,7 +18,9 @@ from services.data_bridge import (
     delete_knowledge_node_zyh,
     delete_subject_zyh,
     generate_initial_plan_zyh,
+    load_critical_path_zyh,
     load_nodes_zyh,
+    load_overdue_tasks_zyh,
     load_tasks_zyh,
     save_generated_roadmap_zyh,
     toggle_task_done_zyh,
@@ -351,7 +353,8 @@ def render_planner_timeline_body_zyh(subject: str, daily_hours: float) -> None:
         return
 
     today_iso = date.today().isoformat()
-    overdue_cnt = sum(
+    overdue_rows = load_overdue_tasks_zyh(subject=subject, today=today_iso)
+    overdue_cnt = len(overdue_rows) if overdue_rows else sum(
         1 for t in current_tasks if not t.get("completed") and str(t.get("plan_date", "")) < today_iso
     )
     if overdue_cnt > 0:
@@ -728,7 +731,9 @@ def render_planner_page_zyh(
             key=f"planner_show_pomo_{subject}",
         )
     with t_spacer:
-        st.caption(f"当前学科共 **{len(nodes)}** 个知识点 · 支持侧边抽屉快速微调图谱")
+        cp_info = load_critical_path_zyh(nodes)
+        cp_suffix = f" · 关键路径 {cp_info['total_hours']:g}h" if cp_info.get("path") else ""
+        st.caption(f"当前学科共 **{len(nodes)}** 个知识点{cp_suffix} · 支持侧边抽屉快速微调图谱")
 
     if show_pomo or st.session_state.get("pomo_running"):
         with st.container(border=True):

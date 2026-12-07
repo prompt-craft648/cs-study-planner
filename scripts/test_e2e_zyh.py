@@ -58,14 +58,17 @@ from services.data_bridge import (
     get_database_overview_zyh,
     has_prereq_cycle_zyh,
     import_database_backup_json_zyh,
+    load_critical_path_zyh,
     load_due_reviews_zyh,
     load_global_due_reviews_zyh,
     load_global_study_stats_zyh,
     load_nodes_zyh,
+    load_overdue_tasks_zyh,
     load_quiz_history_zyh,
     load_recommended_resources_zyh,
     load_resources_zyh,
     load_retention_curve_zyh,
+    load_review_forecast_zyh,
     load_subjects_zyh,
     load_tasks_zyh,
     persist_resource_note_zyh,
@@ -92,6 +95,7 @@ from ui.dashboard import (
     build_mastery_figure_zyh,
     build_quiz_trend_figure_zyh,
     build_retention_figure_zyh,
+    build_review_forecast_figure_zyh,
     build_subject_comparison_figure_zyh,
     extract_selected_dag_node_zyh,
 )
@@ -476,12 +480,21 @@ def test_cold_start_full_loop_zyh(tmp_db: str) -> None:
     rem_s, rem_fmt = calc_pomodoro_remaining_zyh(1000.0, 0, True, 925.0)
     assert rem_s == 75 and rem_fmt == "01:15"
 
-    # M4 对接校验：Gitee 来源徽章/标签、30 条种子覆盖 5 科、考试截止日预警
+    # M4/M5 对接校验：Gitee 来源徽章/标签、8 科 42 条种子、考试截止日预警、关键路径与 7 天复习预测
     assert "Gitee" in format_source_badge_md_zyh("gitee")
     assert format_source_cn_zyh("gitee") == "Gitee 开源"
     all_seed_res = load_resources_zyh(subject="", db_path=tmp_db)
     seed_subjects = {r.get("subject") for r in all_seed_res}
-    assert len(all_seed_res) >= 30 and {"计算机网络", "操作系统"} <= seed_subjects
+    assert len(all_seed_res) >= 42 and {"计算机网络", "操作系统", "算法与竞赛", "PyTorch深度学习", "Linux与Docker"} <= seed_subjects
+    cp_res = load_critical_path_zyh(py_nodes)
+    assert cp_res["has_cycle"] is False and cp_res["total_hours"] > 0 and len(cp_res["path"]) == len(py_nodes)
+    fc_7 = load_review_forecast_zyh(subject="", days=7, db_path=tmp_db)
+    assert len(fc_7) == 7 and any(r["due_count"] > 0 for r in fc_7)
+    fc_opt = build_review_forecast_figure_zyh(fc_7)
+    assert len(fc_opt["series"]) == 1
+    assert isinstance(load_overdue_tasks_zyh(subject="Python核心", db_path=tmp_db), list)
+    bridge_src = (ROOT_DIR / "services" / "data_bridge.py").read_text(encoding="utf-8")
+    assert "sqlite3.connect(" not in bridge_src, "data_bridge.py 应保持零裸 SQL，全部委托 core/ 原生接口"
     tight_replan = trigger_dynamic_replan_zyh(
         "Python核心",
         1.0,

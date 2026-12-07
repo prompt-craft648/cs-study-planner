@@ -510,5 +510,209 @@
     "quality_score": 90,
     "status": "todo",
     "notes": "人工精选静态导航；stars 非实时统计，quality_score 为预置评分。"
+  },
+  {
+    "title": "OI Wiki 竞赛基础",
+    "url": "https://oi-wiki.org/",
+    "source": "curated",
+    "subject": "算法与竞赛",
+    "description": "算法与竞赛学习资源：OI Wiki 竞赛基础，用于系统学习与动手练习。",
+    "stars": 0,
+    "language": "中文/English",
+    "difficulty": "beginner",
+    "tags": [
+      "tutorial",
+      "guide"
+    ],
+    "quality_score": 90,
+    "status": "todo",
+    "notes": "人工精选静态资源；评分为预置指标，stars 非实时值。"
+  },
+  {
+    "title": "代码随想录",
+    "url": "https://programmercarl.com/",
+    "source": "curated",
+    "subject": "算法与竞赛",
+    "description": "算法与竞赛学习资源：代码随想录，用于系统学习与动手练习。",
+    "stars": 0,
+    "language": "中文/English",
+    "difficulty": "beginner",
+    "tags": [
+      "tutorial",
+      "guide"
+    ],
+    "quality_score": 90,
+    "status": "todo",
+    "notes": "人工精选静态资源；评分为预置指标，stars 非实时值。"
+  },
+  {
+    "title": "灵茶山艾府算法模板",
+    "url": "https://github.com/EndlessCheng/codeforces-go",
+    "source": "curated",
+    "subject": "算法与竞赛",
+    "description": "算法与竞赛学习资源：灵茶山艾府算法模板，用于系统学习与动手练习。",
+    "stars": 0,
+    "language": "中文/English",
+    "difficulty": "advanced",
+    "tags": [
+      "project",
+      "practice"
+    ],
+    "quality_score": 90,
+    "status": "todo",
+    "notes": "人工精选静态资源；评分为预置指标，stars 非实时值。"
+  },
+  {
+    "title": "CP Algorithms 算法实现",
+    "url": "https://github.com/cp-algorithms/cp-algorithms",
+    "source": "curated",
+    "subject": "算法与竞赛",
+    "description": "算法与竞赛学习资源：CP Algorithms 算法实现，用于系统学习与动手练习。",
+    "stars": 0,
+    "language": "中文/English",
+    "difficulty": "advanced",
+    "tags": [
+      "project",
+      "practice"
+    ],
+    "quality_score": 90,
+    "status": "todo",
+    "notes": "人工精选静态资源；评分为预置指标，stars 非实时值。"
+  },
+  {
+    "title": "PyTorch 官方基础教程",
+    "url": "https://pytorch.org/tutorials/beginner/basics/intro.html",
+    "source": "curated",
+    "subject": "PyTorch深度学习",
+    "description": "PyTorch深度学习学习资源：PyTorch 官方基础教程，用于系统学习与动手练习。",
+    "stars": 0,
+    "language": "中文/English",
+    "difficulty": "beginner",
+    "tags": [
+      "tutorial",
+      "guide"
+    ],
+    "quality_score": 90,
+    "status": "todo",
+    "notes": "人工精选静态资源；评分为预置指标，stars 非实时值。"
+  },
+  {
+    "title": "动手学深度学习",
+    "url": "https://d2l.ai/",
+    "source": "curated",
+    "subject": "PyTorch深度学习",
+    "description": "PyTorch深度学习学习资源：动手学深度学习，用于系统学习与动手练习。",
+    "stars": 0,
+    "language": "中文/English",
+    "difficulty": "beginner",
+    "tags": [
+      "tutorial",
+      "guide"
+    ],
+    "quality_score": 90,
+    "status": "todo",
+    "notes": "人工精选静态资源；评分为预置指标，stars 非实时值。"
+  },
+  {
+    "title": "Hugging Face NLP 课程",
+    "url": "https://huggingface.co/learn/nlp-course/chapter1/1",
+    "source": "curated",
+    "subject": "PyTorch深度学习",
+    "description": "PyTorch深度学习学习资源：Hugging Face NLP 课程，用于系统学习与动手练习。",
+    "stars": 0,
+    "language": "中文/English",
+    "difficulty": "intermediate",
+    "tags": [
+      "project",
+      "practice"
+    ],
+    "quality_score": 90,
+    "status": "todo",
+    "notes": "人工精选静态资源；评分为预置指标，stars 非实时值。"
+  },
+  {
+    "title": "PyTorch 官方示例项目",
+    "url": "https://github.com/pytorch/examples",
+    "source": "curated",
+    "subject": "PyTorch深度学习",
+    "description": "PyTorch深度学习学习资源：PyTorch 官方示例项目，用于系统学习与动手练习。",
+    "stars": 0,
+    "language": "中文/English",
+    "difficulty": "advanced",
+    "tags": [
+      "project",
+      "practice"
+    ],
+    "quality_score": 90,
+    "status": "todo",
+    "notes": "人工精选静态资源；评分为预置指标，stars 非实时值。"
+  },
+  {
+    "title": "Linux 工具快速教程",
+    "url": "https://linuxtools-rst.readthedocs.io/zh-cn/latest/",
+    "source": "curated",
+    "subject": "Linux与Docker",
+    "description": "Linux与Docker学习资源：Linux 工具快速教程，用于系统学习与动手练习。",
+    "stars": 0,
+    "language": "中文/English",
+    "difficulty": "beginner",
+    "tags": [
+      "tutorial",
+      "guide"
+    ],
+    "quality_score": 90,
+    "status": "todo",
+    "notes": "人工精选静态资源；评分为预置指标，stars 非实时值。"
+  },
+  {
+    "title": "Docker 官方入门",
+    "url": "https://docs.docker.com/get-started/",
+    "source": "curated",
+    "subject": "Linux与Docker",
+    "description": "Linux与Docker学习资源：Docker 官方入门，用于系统学习与动手练习。",
+    "stars": 0,
+    "language": "中文/English",
+    "difficulty": "beginner",
+    "tags": [
+      "tutorial",
+      "guide"
+    ],
+    "quality_score": 90,
+    "status": "todo",
+    "notes": "人工精选静态资源；评分为预置指标，stars 非实时值。"
+  },
+  {
+    "title": "MIT Missing Semester 工具实践",
+    "url": "https://missing.csail.mit.edu/",
+    "source": "curated",
+    "subject": "Linux与Docker",
+    "description": "Linux与Docker学习资源：MIT Missing Semester 工具实践，用于系统学习与动手练习。",
+    "stars": 0,
+    "language": "中文/English",
+    "difficulty": "intermediate",
+    "tags": [
+      "project",
+      "practice"
+    ],
+    "quality_score": 90,
+    "status": "todo",
+    "notes": "人工精选静态资源；评分为预置指标，stars 非实时值。"
+  },
+  {
+    "title": "Docker Compose 应用样例",
+    "url": "https://github.com/docker/awesome-compose",
+    "source": "curated",
+    "subject": "Linux与Docker",
+    "description": "Linux与Docker学习资源：Docker Compose 应用样例，用于系统学习与动手练习。",
+    "stars": 0,
+    "language": "中文/English",
+    "difficulty": "advanced",
+    "tags": [
+      "project",
+      "practice"
+    ],
+    "quality_score": 90,
+    "status": "todo",
+    "notes": "人工精选静态资源；评分为预置指标，stars 非实时值。"
   }
 ]

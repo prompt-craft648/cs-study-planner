@@ -3,6 +3,8 @@
 import json
 import math
 import os
+import re
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
 try:
@@ -173,16 +175,25 @@ def search_all_resources_lz(keyword, limit=15, prefer_live=True, db_path=DEFAULT
     limit = normalize_limit_lz(limit, 15)
     keyword = keyword.strip()
     local = cached_resources_lz(keyword, limit, db_path)
-    result = fetch_live_lz(keyword, limit, '', db_path, subject=subject) if prefer_live else {
-        'ok': bool(local), 'source_mode': 'cache', 'message': '使用本地资源', 'items': []}
+    result = {'ok': bool(local), 'source_mode': 'cache', 'message': '使用本地资源', 'items': list(local)}
     if prefer_live:
-        gitee = fetch_gitee_resources_lz(keyword, limit=min(limit, 8), db_path=db_path, subject=subject)
-        if gitee['source_mode'] == 'live':
-            result['source_mode'] = 'live'
-            result['ok'] = True
-            result['message'] += '；已获取 Gitee 实时资源'
-        result['items'] += gitee['items']
-    result['items'] = merge_resources_lz(result['items'] + local, limit)
+        # 两个源各自受请求超时约束，单源异常不会丢失另一源结果。
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            futures = [executor.submit(fetch_live_lz, keyword, limit, '', db_path, subject),
+                       executor.submit(fetch_gitee_resources_lz, keyword, min(limit,8), db_path, subject)]
+            messages = []
+            for future in futures:
+                try:
+                    pack = future.result()
+                    result['items'].extend(pack['items'])
+                    messages.append(pack['message'])
+                    if pack['source_mode'] == 'live':
+                        result['source_mode'] = 'live'
+                        result['ok'] = True
+                except Exception:
+                    messages.append('部分来源不可用，已保留其他来源结果')
+            result['message'] = '；'.join(messages)
+    result['items'] = merge_resources_lz(result['items'], limit)
     result['ok'] = bool(result['items']) or result['ok']
     return result
 
@@ -204,7 +215,16 @@ def recommend_resources_lz(node_id, top_k=6, db_path=DEFAULT_DB):
             bonus = 30 * (item['difficulty'] == 'beginner') + 25 * bool(tags & {'tutorial', 'guide'})
         elif advanced:
             bonus = 30 * (item['difficulty'] in ('intermediate', 'advanced')) + 25 * bool(tags & {'project', 'practice', 'awesome'})
-        ranked.append((item['quality_score'] + bonus, item))
+        text = ' '.join([item['title'],item['description']]+item['tags']).casefold()
+        terms = re.findall(r'[a-z0-9]+|[\u4e00-\u9fff]+', node['name'].casefold())
+        # 中文长词额外拆成二字片段，支持标题包含同一概念的局部表达。
+        tokens = set(terms)
+        for term in terms:
+            if len(term)>2 and any('\u4e00'<=char<='\u9fff' for char in term):
+                tokens.update(term[i:i+2] for i in range(len(term)-1))
+        semantic = 20 * sum(term in text for term in tokens)/len(tokens) if tokens else 0
+        penalty = 12 if item['status']=='done' else 0
+        ranked.append((item['quality_score'] + bonus + semantic - penalty, item))
     ranked.sort(key=lambda pair: pair[0], reverse=True)
     return {'strategy': strategy, 'node_name': node['name'],
             'items': [pair[1] for pair in ranked[:normalize_limit_lz(top_k, 6)]]}
@@ -227,9 +247,13 @@ def fetch_gitee_resources_lz(keyword, limit=8, db_path=DEFAULT_DB, subject=''):
     if not isinstance(keyword, str) or not keyword.strip() or requests is None:
         return empty
     try:
+        params = {'q': keyword.strip(), 'sort': 'stars_count', 'order': 'desc',
+                  'per_page': normalize_limit_lz(limit, 8)}
+        token = load_gitee_token_lz()
+        if token:
+            params['access_token'] = token
         response = requests.get('https://gitee.com/api/v5/search/repositories',
-            params={'q': keyword.strip(), 'sort': 'stars_count', 'order': 'desc',
-                    'per_page': normalize_limit_lz(limit, 8)},
+            params=params,
             headers={'User-Agent': 'CS-Study-Planner'}, timeout=6)
         response.raise_for_status()
         payload = response.json()
@@ -246,11 +270,12 @@ def fetch_gitee_resources_lz(keyword, limit=8, db_path=DEFAULT_DB, subject=''):
             except (ValueError, TypeError, OverflowError):
                 continue
             normalized = dict(raw, stars=stars)
+            difficulty, tags = infer_resource_meta_lz(raw['name'], raw.get('description', ''))
             items.append({'title': str(raw.get('full_name') or raw['name']), 'url': raw['html_url'],
                 'source': 'gitee', 'subject': subject.strip() if isinstance(subject, str) and subject.strip() else keyword.strip(),
                 'description': str(raw.get('description') or '').strip(), 'stars': stars,
-                'language': str(raw.get('language') or ''), 'difficulty': 'beginner',
-                'tags': ['guide'], 'quality_score': score_resource_quality_lz(normalized, keyword),
+                'language': str(raw.get('language') or ''), 'difficulty': difficulty,
+                'tags': tags, 'quality_score': score_resource_quality_lz(normalized, keyword),
                 'updated_at': str(raw.get('pushed_at') or raw.get('updated_at') or '')})
         init_db_lz(db_path)
         saved = save_resources_lz(items, db_path)
@@ -261,3 +286,35 @@ def fetch_gitee_resources_lz(keyword, limit=8, db_path=DEFAULT_DB, subject=''):
                 'items': merge_resources_lz(items, normalize_limit_lz(limit, 8))}
     except Exception:
         return empty
+
+
+def load_gitee_token_lz(token=''):
+    """读取显式参数、环境或项目 .env 的 Gitee 密钥，不输出或持久化。"""
+    if isinstance(token,str) and token.strip():
+        return token.strip()
+    configured = os.environ.get('GITEE_TOKEN','').strip()
+    if configured:
+        return configured
+    try:
+        with open(os.path.join(os.path.dirname(__file__),'..','.env'),encoding='utf-8-sig') as stream:
+            for line in stream:
+                key,sep,value = line.strip().partition('=')
+                if sep and key.strip()=='GITEE_TOKEN':
+                    return value.strip().strip('"\'')
+    except (OSError,UnicodeError):
+        pass
+    return ''
+
+
+def infer_resource_meta_lz(title, description, tags=None):
+    """依据入门、实战和高级关键词推断难度与标签，并保留输入标签。"""
+    result = list(dict.fromkeys(tag.strip() for tag in (tags if isinstance(tags,list) else []) if isinstance(tag,str) and tag.strip()))
+    text = f'{title or ""} {description or ""} {" ".join(result)}'.casefold()
+    advanced = any(word in text for word in ('advanced','源码','内核','高级','进阶'))
+    project = any(word in text for word in ('project','practice','实战','源码','项目'))
+    beginner = any(word in text for word in ('beginner','tutorial','guide','入门','基础','教程'))
+    if project:
+        result.extend(tag for tag in ('project','practice') if tag not in result)
+    if beginner:
+        result.extend(tag for tag in ('tutorial','guide') if tag not in result)
+    return ('advanced' if advanced else 'intermediate' if project else 'beginner' if beginner else 'intermediate'), result

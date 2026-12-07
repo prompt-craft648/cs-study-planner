@@ -162,18 +162,80 @@ def get_study_plan_lz(subject, db_path=DEFAULT_DB):
             connection.close()
 
 
-def mark_task_done_lz(task_id, completed=True, db_path=DEFAULT_DB):
-    """切换任务完成状态；不存在或参数非法时返回 False。"""
+def mark_task_done_lz(task_id, completed=True, db_path=DEFAULT_DB, promote_pending=False):
+    """单任务事务打卡；可选联动推进未开始知识点。"""
+    return batch_mark_tasks_done_lz([task_id], completed, db_path, promote_pending) > 0
+
+
+def batch_mark_tasks_done_lz(task_ids, completed=True, db_path=DEFAULT_DB, promote_pending=True):
+    """单事务批量更新有效任务 ID，忽略重复、不存在及非法 ID。"""
     connection = None
     try:
-        if not isinstance(completed, bool):
-            return False
+        if not isinstance(task_ids, (list, tuple, set)) or type(completed) is not bool or type(promote_pending) is not bool:
+            return 0
+        ids = {value for value in task_ids if type(value) is int and value > 0}
         connection = connect_lz(db_path)
+        count = 0
         with connection:
-            result = connection.execute('UPDATE daily_tasks SET completed=? WHERE id=?', (int(completed), task_id))
-        return result.rowcount > 0
+            for task_id in ids:
+                count += connection.execute('UPDATE daily_tasks SET completed=? WHERE id=?', (int(completed),task_id)).rowcount
+                if completed and promote_pending:
+                    connection.execute("UPDATE knowledge_nodes SET status='learning' WHERE status='pending' AND id=(SELECT node_id FROM daily_tasks WHERE id=?)",(task_id,))
+        return count
     except (sqlite3.Error, OSError, TypeError, ValueError):
-        return False
+        return 0
     finally:
         if connection is not None:
             connection.close()
+
+
+def get_overdue_tasks_lz(subject='', today='', db_path=DEFAULT_DB):
+    """查询未完成且计划日期早于指定日的任务，按日期优先级排序。"""
+    connection = None
+    try:
+        stamp = parse_today_lz(today).isoformat()
+        connection = connect_lz(db_path)
+        query = 'SELECT * FROM daily_tasks WHERE completed=0 AND plan_date<?'
+        args = [stamp]
+        if subject:
+            query += ' AND subject=?'
+            args.append(subject)
+        return [dict(row) for row in connection.execute(query+' ORDER BY plan_date,priority,id',args)]
+    except (sqlite3.Error,OSError,TypeError,ValueError):
+        return []
+    finally:
+        if connection is not None:
+            connection.close()
+
+
+def calc_critical_path_lz(nodes):
+    """以 Kahn 拓扑序和动态规划求 DAG 最长累计学时路径；不是单人总学时预算。"""
+    empty = {'total_hours':0.0,'path':[],'has_cycle':False}
+    if not isinstance(nodes,list) or not nodes:
+        return empty
+    graph = {}
+    for node in nodes:
+        if (not isinstance(node,dict) or not isinstance(node.get('name'),str) or not node['name'].strip()
+                or node['name'] in graph or not validate_number_lz(node.get('estimated_hours'),0)
+                or not isinstance(node.get('prerequisites',[]),list)
+                or not all(isinstance(dep,str) for dep in node.get('prerequisites',[]))):
+            return empty
+        graph[node['name']] = node
+    if any(dep not in graph for node in nodes for dep in node.get('prerequisites',[])):
+        return empty
+    pending = {name:set(node.get('prerequisites',[])) for name,node in graph.items()}
+    best, paths = {}, {}
+    while pending:
+        ready = [name for name,deps in pending.items() if not deps]
+        if not ready:
+            return dict(empty,has_cycle=True)
+        for name in ready:
+            deps = graph[name].get('prerequisites',[])
+            parent = max(deps,key=best.get) if deps else None
+            best[name] = graph[name]['estimated_hours'] + (best[parent] if parent else 0)
+            paths[name] = (paths[parent] if parent else [])+[name]
+            del pending[name]
+        for deps in pending.values():
+            deps.difference_update(ready)
+    end = max(best,key=best.get)
+    return {'total_hours':float(best[end]),'path':paths[end],'has_cycle':False}

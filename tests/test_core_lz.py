@@ -1,4 +1,9 @@
-"""M1 至 M4 自测，使用临时数据库，不接触实际学习记录。
+"""M1 至 M5 自测，使用临时数据库，不接触实际学习记录。
+
+2026-12-08 M5 留痕：新增索引及统计、双源并发及 Gitee Token、语义推荐、
+DAG 关键路径、事务批量打卡、逾期查询及复习积压预测；保留原30条并新增12条。
+两套测试通过；本轮按用户要求仅工作区修改，不提交、不推送，也不改 docs/。
+活跃天数缺少实际打卡时间，使用已完成任务计划日近似；复习预测假设期间不复习。
 
 2026-12-06 M4 留痕：增加 Gitee 公开接口与垃圾简介过滤；新增数据库
 事务 CRUD、改名引用同步及版本化备份恢复；增加考试日期诊断；原18条
@@ -55,7 +60,7 @@ def test_database_lz(db_path):
         assert len(selected) == 7
         names = {node['name'] for node in selected}
         assert all(set(node['prerequisites']) <= names for node in selected)
-    assert len(get_resources_lz(db_path=db_path)) == 30
+    assert len(get_resources_lz(db_path=db_path)) == 42
     for subject in ('Python核心', '数据结构', 'MySQL'):
         resources = get_resources_lz(subject=subject, db_path=db_path)
         assert len(resources) == 6
@@ -144,7 +149,7 @@ def test_conventions_lz():
                     modules = [name.name for name in node.names] if isinstance(node, ast.Import) else [node.module or '']
                     assert all('streamlit' not in module for module in modules)
     with open(os.path.join(root, 'data', 'seed_resources.json'), encoding='utf-8') as stream:
-        assert len(json.load(stream)) == 30
+        assert len(json.load(stream)) == 42
 
 
 def main_lz():
@@ -162,7 +167,8 @@ def main_lz():
         test_algorithms_lz(db_path)
         test_optimizations_lz(db_path)
         test_m4_lz(db_path)
-    print('M1/M2/M3/M4 全量自测通过。')
+        test_m5_lz(db_path)
+    print('M1/M2/M3/M4/M5 全量自测通过。')
 
 
 def test_fetcher_lz(db_path):
@@ -389,6 +395,75 @@ def test_m4_lz(db_path):
     assert not planner.replan_dynamic_lz('M4考试',2,db_path=db_path,exam_date='bad')['ok']
     assert old == planner.get_study_plan_lz('M4考试',db_path)
     assert '考试截止日预警' in planner.generate_study_plan_lz('M4考试',2,'2026-12-06',db_path,exam_date='2026-12-07')['summary']
+
+
+def test_m5_lz(db_path):
+    """验证索引统计、双源并发、推荐、关键路径、批量打卡与未来复习预测。"""
+    import threading
+    from datetime import date, timedelta
+    from core import database as db, planner, fetcher, forgetting
+    with closing(db.connect_lz(db_path)) as conn:
+        indexes = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='index'")}
+        assert {'idx_resources_subject_score','idx_nodes_subject_status','idx_tasks_subject_date','idx_quiz_node_created'} <= indexes
+        assert conn.execute('PRAGMA busy_timeout').fetchone()[0] == 5000
+    overview = db.get_db_overview_lz(db_path)
+    assert overview['exists'] and overview['knowledge_nodes'] == len(db.get_knowledge_nodes_lz(db_path=db_path))
+    missing = os.path.join(os.path.dirname(db_path),'missing.db')
+    assert not db.get_db_overview_lz(missing)['exists'] and not os.path.exists(missing)
+    stats = db.get_global_study_stats_lz(db_path=db_path)
+    assert stats['total_nodes'] == overview['knowledge_nodes']
+    assert sum(row['node_count'] for row in stats['per_subject']) == stats['total_nodes']
+    assert stats['total_mastered'] <= stats['total_nodes'] and stats['streak_days'] <= stats['active_days']
+    barrier = threading.Barrier(2)
+    def parallel_probe_lz(*args, **kwargs):
+        """等待另一采集线程进入，若串行调用则超时使测试失败。"""
+        barrier.wait(timeout=3)
+        return {'ok':True,'source_mode':'live','message':'probe','items':[]}
+    with patch.object(fetcher,'fetch_live_lz',side_effect=parallel_probe_lz) as github, patch.object(fetcher,'fetch_gitee_resources_lz',side_effect=parallel_probe_lz) as gitee:
+        assert fetcher.search_all_resources_lz('python',db_path=db_path)['source_mode']=='live'
+        assert github.call_count == gitee.call_count == 1 and not barrier.broken
+    with patch.object(fetcher,'fetch_live_lz',side_effect=RuntimeError('timeout')), patch.object(fetcher,'fetch_gitee_resources_lz',return_value={'ok':True,'source_mode':'live','message':'gitee','items':[]}):
+        assert fetcher.search_all_resources_lz('python',db_path=db_path)['source_mode']=='live'
+    with patch.dict(os.environ,{'GITEE_TOKEN':'placeholder'}):
+        assert fetcher.load_gitee_token_lz()=='placeholder'
+        assert fetcher.load_gitee_token_lz('explicit')=='explicit'
+    with patch.dict(os.environ,{'GITEE_TOKEN':''}), patch('builtins.open', return_value=__import__('io').StringIO('GITEE_TOKEN="file-placeholder"')):
+        assert fetcher.load_gitee_token_lz()=='file-placeholder'
+    assert fetcher.infer_resource_meta_lz('Python 入门教程','')[0]=='beginner'
+    difficulty,tags = fetcher.infer_resource_meta_lz('高级项目源码','', ['existing'])
+    assert difficulty=='advanced' and {'project','existing'} <= set(tags)
+    graph=[{'name':'A','estimated_hours':1,'prerequisites':[]},{'name':'B','estimated_hours':3,'prerequisites':['A']},{'name':'C','estimated_hours':2,'prerequisites':['A']},{'name':'D','estimated_hours':1,'prerequisites':['B','C']}]
+    assert planner.calc_critical_path_lz(graph)=={'total_hours':5.0,'path':['A','B','D'],'has_cycle':False}
+    assert planner.calc_critical_path_lz(graph[:2])['total_hours']==4
+    graph[0]['prerequisites']=['D']
+    assert planner.calc_critical_path_lz(graph)['has_cycle']
+    assert planner.calc_critical_path_lz(None)['path']==[]
+    ids=db.save_knowledge_nodes_lz('M5任务',[{'name':'A'},{'name':'B'}],db_path)
+    plan=planner.generate_study_plan_lz('M5任务',start_date='2026-01-01',db_path=db_path)
+    task_ids=[t['id'] for t in plan['tasks']]
+    assert planner.get_overdue_tasks_lz('M5任务','2026-01-02',db_path)
+    assert planner.mark_task_done_lz(task_ids[0],db_path=db_path,promote_pending=True)
+    assert db.get_knowledge_nodes_lz('M5任务',db_path)[0]['status']=='learning'
+    assert planner.batch_mark_tasks_done_lz([task_ids[1],task_ids[1],None,-1,True,999999],db_path=db_path)==1
+    assert all(n['status']=='learning' for n in db.get_knowledge_nodes_lz('M5任务',db_path))
+    assert planner.get_overdue_tasks_lz('M5任务','2026-01-02',db_path)==[]
+    forecast=forgetting.get_review_forecast_lz(days=7,db_path=db_path)
+    assert len(forecast)==7 and forecast[0]['date']==date.today().isoformat()
+    assert forecast[-1]['date']==(date.today()+timedelta(days=6)).isoformat()
+    assert any(row['due_count'] for row in forecast)
+    assert all(row['due_count']==len(row['nodes']) for row in forecast)
+    assert forgetting.get_review_forecast_lz(days=31,db_path=db_path)==[]
+    db.save_knowledge_nodes_lz('语义测试',[{'name':'递归基础','last_score':0.7,'status':'learning'}],db_path)
+    node_id=db.get_knowledge_nodes_lz('语义测试',db_path)[0]['id']
+    db.save_resources_lz([{'title':'普通资料','url':'https://example.invalid/m5-generic','subject':'语义测试','quality_score':80}, {'title':'递归基础练习','url':'https://example.invalid/m5-match','subject':'语义测试','quality_score':75}],db_path)
+    ranked=fetcher.recommend_resources_lz(node_id,db_path=db_path)['items']
+    assert ranked[0]['url'].endswith('m5-match')
+    match=next(row for row in db.get_resources_lz('语义测试',db_path=db_path) if row['url'].endswith('m5-match'))
+    # 让两个资源原始分数相同，比较已学标记前后的降权。
+    db.save_resources_lz([{'url':match['url'],'quality_score':65}],db_path)
+    assert fetcher.recommend_resources_lz(node_id,db_path=db_path)['items'][0]['url']==match['url']
+    db.update_resource_note_lz(match['id'],'done','',db_path)
+    assert fetcher.recommend_resources_lz(node_id,db_path=db_path)['items'][0]['url'].endswith('m5-generic')
 
 
 if __name__ == '__main__':

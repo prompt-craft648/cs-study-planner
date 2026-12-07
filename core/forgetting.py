@@ -104,3 +104,19 @@ def get_due_review_nodes_lz(subject='', today='', db_path=DEFAULT_DB):
         return sorted(due, key=lambda item: (item['current_retention'], item['next_review_date']))
     except (ValueError, TypeError):
         return []
+
+
+def get_review_forecast_lz(subject='', days=7, today='', db_path=DEFAULT_DB):
+    """预测未来连续日期的复习积压量，假设期间没有复习，故到期节点可能连续出现。"""
+    try:
+        if type(days) is not int or not 1 <= days <= 30:
+            return []
+        start = parse_today_lz(today)
+        result = []
+        for offset in range(days):
+            stamp = (start+timedelta(days=offset)).isoformat()
+            due = get_due_review_nodes_lz(subject,stamp,db_path)
+            result.append({'date':stamp,'due_count':len(due),'nodes':[node['name'] for node in due]})
+        return result
+    except (ValueError,TypeError,OverflowError):
+        return []

@@ -17,6 +17,7 @@ from services.data_bridge import (
     RETENTION_ALERT_THRESHOLD,
     load_due_reviews_zyh,
     load_global_due_reviews_zyh,
+    load_global_study_stats_zyh,
     load_recommended_resources_zyh,
     load_retention_curve_zyh,
 )
@@ -466,6 +467,158 @@ def build_quiz_trend_figure_zyh(quiz_history: list[dict[str, Any]]) -> dict[str,
     }
 
 
+def build_subject_comparison_figure_zyh(global_stats: dict[str, Any]) -> dict[str, Any]:
+    """构建跨全部学科的掌握率、知识覆盖率与平均自测正确率分组对比柱状图（Apache ECharts）。"""
+    pal = get_chart_palette_zyh()
+    per_subj = global_stats.get("per_subject") or []
+    df = pd.DataFrame(
+        {
+            "学科": [str(r.get("subject", "")) for r in per_subj] or ["暂无"],
+            "掌握率": [float(r.get("mastery_pct", 0.0)) for r in per_subj] or [0.0],
+            "平均正确率": [float(r.get("avg_quiz_pct", 0.0)) for r in per_subj] or [0.0],
+            "已学覆盖率": [float(r.get("coverage_pct", 0.0)) for r in per_subj] or [0.0],
+        }
+    )
+    return {
+        "backgroundColor": "transparent",
+        "tooltip": {"trigger": "axis", "axisPointer": {"type": "shadow"}},
+        "legend": {
+            "bottom": 0,
+            "icon": "roundRect",
+            "itemWidth": 11,
+            "itemHeight": 7,
+            "textStyle": {"color": pal["muted"], "fontSize": 12},
+        },
+        "grid": {"left": 44, "right": 18, "top": 22, "bottom": 42},
+        "dataset": {"source": df},
+        "xAxis": {
+            "type": "category",
+            "axisLine": {"lineStyle": {"color": pal["axis"]}},
+            "axisLabel": {"color": pal["muted"], "fontSize": 11},
+        },
+        "yAxis": {
+            "type": "value",
+            "min": 0,
+            "max": 100,
+            "name": "比例(%)",
+            "nameTextStyle": {"color": pal["muted"], "fontSize": 11},
+            "axisLabel": {"color": pal["muted"], "fontSize": 11},
+            "splitLine": {"lineStyle": {"color": pal["grid"], "type": "dashed"}},
+        },
+        "series": [
+            {
+                "name": "掌握率",
+                "type": "bar",
+                "barMaxWidth": 22,
+                "encode": {"x": "学科", "y": "掌握率"},
+                "itemStyle": {"color": pal["mastered"], "borderRadius": [5, 5, 0, 0]},
+            },
+            {
+                "name": "平均正确率",
+                "type": "bar",
+                "barMaxWidth": 22,
+                "encode": {"x": "学科", "y": "平均正确率"},
+                "itemStyle": {"color": pal["primary"], "borderRadius": [5, 5, 0, 0]},
+            },
+            {
+                "name": "已学覆盖率",
+                "type": "bar",
+                "barMaxWidth": 22,
+                "encode": {"x": "学科", "y": "已学覆盖率"},
+                "itemStyle": {"color": "#94A3B8", "borderRadius": [5, 5, 0, 0]},
+            },
+        ],
+    }
+
+
+def build_daily_workload_figure_zyh(
+    tasks: list[dict[str, Any]], daily_hours: float = 2.0
+) -> dict[str, Any]:
+    """构建按计划日期汇总的已完成/待完成每日学习学时堆叠柱状图（含每日预算红线）。"""
+    pal = get_chart_palette_zyh()
+    bucket: dict[str, dict[str, float]] = {}
+    for t in tasks or []:
+        d_str = str(t.get("plan_date", "")).strip()
+        if not d_str:
+            continue
+        hrs = float(t.get("allocated_hours", 0.0) or 0.0)
+        entry = bucket.setdefault(d_str, {"done": 0.0, "todo": 0.0})
+        if t.get("completed"):
+            entry["done"] = round(entry["done"] + hrs, 2)
+        else:
+            entry["todo"] = round(entry["todo"] + hrs, 2)
+
+    sorted_days = sorted(bucket.keys())[:14]
+    df = pd.DataFrame(
+        {
+            "日期": [d[5:] if len(d) >= 10 else d for d in sorted_days] or ["暂无"],
+            "已完成学时": [bucket[d]["done"] for d in sorted_days] or [0.0],
+            "待完成学时": [bucket[d]["todo"] for d in sorted_days] or [0.0],
+        }
+    )
+    y_upper = max(
+        float(daily_hours) + 0.5,
+        max((bucket[d]["done"] + bucket[d]["todo"] for d in sorted_days), default=2.0) + 0.5,
+    )
+    return {
+        "backgroundColor": "transparent",
+        "tooltip": {"trigger": "axis", "axisPointer": {"type": "shadow"}},
+        "legend": {
+            "bottom": 0,
+            "icon": "roundRect",
+            "itemWidth": 11,
+            "itemHeight": 7,
+            "textStyle": {"color": pal["muted"], "fontSize": 12},
+        },
+        "grid": {"left": 44, "right": 18, "top": 24, "bottom": 42},
+        "dataset": {"source": df},
+        "xAxis": {
+            "type": "category",
+            "axisLine": {"lineStyle": {"color": pal["axis"]}},
+            "axisLabel": {"color": pal["muted"], "fontSize": 11},
+        },
+        "yAxis": {
+            "type": "value",
+            "min": 0,
+            "max": round(y_upper, 1),
+            "name": "学时(h)",
+            "nameTextStyle": {"color": pal["muted"], "fontSize": 11},
+            "axisLabel": {"color": pal["muted"], "fontSize": 11},
+            "splitLine": {"lineStyle": {"color": pal["grid"], "type": "dashed"}},
+        },
+        "series": [
+            {
+                "name": "已完成学时",
+                "type": "bar",
+                "stack": "hours",
+                "barMaxWidth": 26,
+                "encode": {"x": "日期", "y": "已完成学时"},
+                "itemStyle": {"color": pal["mastered"], "borderRadius": [0, 0, 4, 4]},
+            },
+            {
+                "name": "待完成学时",
+                "type": "bar",
+                "stack": "hours",
+                "barMaxWidth": 26,
+                "encode": {"x": "日期", "y": "待完成学时"},
+                "itemStyle": {"color": pal["primary"], "borderRadius": [5, 5, 0, 0]},
+                "markLine": {
+                    "silent": True,
+                    "symbol": "none",
+                    "lineStyle": {"color": "#D97706", "type": "dashed", "width": 1.4},
+                    "label": {
+                        "formatter": f"每日预算 {daily_hours:g}h",
+                        "position": "insideEndTop",
+                        "color": "#B45309",
+                        "fontSize": 11,
+                    },
+                    "data": [{"yAxis": float(daily_hours)}],
+                },
+            },
+        ],
+    }
+
+
 def render_dashboard_recs_panel_zyh(
     subject: str, nodes: list[dict[str, Any]], db_connected: bool
 ) -> None:
@@ -532,30 +685,45 @@ def render_dashboard_recs_panel_zyh(
 def render_dashboard_detail_fragment_zyh(
     subject: str,
     nodes: list[dict[str, Any]],
+    tasks: list[dict[str, Any]],
     quiz_history: list[dict[str, Any]],
     db_connected: bool,
 ) -> None:
-    """局部刷新分区视图：在知识拓扑与明细、资源推荐、自测走势之间秒切，避免页面过长。"""
+    """局部刷新分区视图：在知识拓扑与明细、资源推荐、自测走势与全科负荷分析间秒切。"""
     pal = get_chart_palette_zyh()
+    tab_key = f"dash_detail_tab_{subject}"
+    pending_tab = st.session_state.pop("pending_dash_detail_tab", None)
+    if pending_tab in ("知识图谱与复习参数", "个性化资源推荐", "自测正确率走势", "学习投入与全科对比"):
+        st.session_state[tab_key] = pending_tab
+    pending_rec_node = st.session_state.pop("pending_dash_rec_node", None)
+    if pending_rec_node:
+        node_labels_map = {
+            str(n.get("name", "")): f"{n.get('name', '')}（{format_node_status_zyh(n.get('status', ''))}）"
+            for n in nodes
+        }
+        if pending_rec_node in node_labels_map:
+            st.session_state[f"dash_rec_node_{subject}"] = node_labels_map[pending_rec_node]
+
     section = st.segmented_control(
         "详细分析视图",
-        options=["知识图谱与复习参数", "个性化资源推荐", "自测正确率走势"],
+        options=["知识图谱与复习参数", "个性化资源推荐", "自测正确率走势", "学习投入与全科对比"],
         default="知识图谱与复习参数",
         format_func=lambda s: {
             "知识图谱与复习参数": ":material/hub: 知识图谱与复习参数",
             "个性化资源推荐": ":material/auto_awesome: 个性化资源推荐",
             "自测正确率走势": ":material/trending_up: 自测正确率走势",
+            "学习投入与全科对比": ":material/bar_chart: 学习投入与全科对比",
         }.get(s, s),
         required=True,
         label_visibility="collapsed",
-        key=f"dash_detail_tab_{subject}",
+        key=tab_key,
     )
 
     if section == "知识图谱与复习参数":
         with st.container(border=True):
             st.markdown("##### :material/hub: 知识前置依赖拓扑图（DAG 实时学情）")
             st.caption(
-                "点击任意节点即可查看详情并一键刷题（支持拖拽缩放与悬停聚焦）："
+                "点击任意节点即可查看详情、直达刷题或查阅专属推荐资料（支持拖拽缩放与悬停聚焦）："
                 " :green-badge[已掌握]  :blue-badge[学习中]  :red-badge[薄弱待补]  :gray-badge[未开始]"
             )
             if nodes:
@@ -575,7 +743,7 @@ def render_dashboard_detail_fragment_zyh(
                     p_ef = round(float(picked_node.get("ef", 2.5)), 2)
                     p_next = picked_node.get("next_review_date") or "未开始"
                     with st.container(border=True):
-                        c_spot, c_go = st.columns([3.8, 1.3], vertical_alignment="center")
+                        c_spot, c_rec, c_go = st.columns([3.2, 1.15, 1.15], vertical_alignment="center")
                         with c_spot:
                             st.markdown(
                                 f":blue-badge[:material/ads_click: 已选中节点]  **{p_name}**  "
@@ -584,9 +752,19 @@ def render_dashboard_detail_fragment_zyh(
                             )
                             if picked_node.get("description"):
                                 st.caption(str(picked_node.get("description")))
+                        with c_rec:
+                            if st.button(
+                                "看推荐资料",
+                                icon=":material/auto_awesome:",
+                                width="stretch",
+                                key=f"dag_spot_rec_{subject}_{p_name}",
+                            ):
+                                st.session_state["pending_dash_rec_node"] = p_name
+                                st.session_state["pending_dash_detail_tab"] = "个性化资源推荐"
+                                st.rerun()
                         with c_go:
                             if st.button(
-                                f"刷题：{p_name[:7]}",
+                                f"刷题：{p_name[:6]}",
                                 icon=":material/quiz:",
                                 type="primary",
                                 width="stretch",
@@ -675,7 +853,7 @@ def render_dashboard_detail_fragment_zyh(
     elif section == "个性化资源推荐":
         render_dashboard_recs_panel_zyh(subject, nodes, db_connected)
 
-    else:
+    elif section == "自测正确率走势":
         with st.container(border=True):
             st.markdown("##### :material/trending_up: 近期自测正确率走势")
             st.caption(f"正确率低于 {int(QUIZ_WEAK_THRESHOLD * 100)}% 将自动重置复习间隔并插入次日补弱任务")
@@ -687,6 +865,63 @@ def render_dashboard_detail_fragment_zyh(
                 )
             else:
                 st.info("暂无历史自测记录，完成一次在线自测后将在此绘制成绩走势。", icon=":material/info:")
+
+    else:
+        g_stats = load_global_study_stats_zyh()
+        daily_hrs = float(st.session_state.get("daily_hours", 2.0))
+        c_cmp, c_load = st.columns(2, gap="medium")
+        with c_cmp:
+            with st.container(border=True):
+                st.markdown("##### :material/leaderboard: 全学科能力与掌握度横向对比")
+                st.caption(
+                    f"全站共 {g_stats['subject_count']} 门学科 · 综合掌握率 {g_stats['global_mastery_pct']}% · "
+                    f"累计打卡 {g_stats['total_done_hours']:g}h"
+                )
+                st.echarts_chart(
+                    build_subject_comparison_figure_zyh(g_stats),
+                    height=280,
+                    alt="全站各学科掌握率与平均自测正确率对比图",
+                )
+        with c_load:
+            with st.container(border=True):
+                st.markdown(f"##### :material/stacked_bar_chart: 《{subject}》每日学时负荷分布")
+                st.caption("堆叠展示每日已完成与待完成任务学时，橙色虚线为当前每日学时预算上限")
+                st.echarts_chart(
+                    build_daily_workload_figure_zyh(tasks, daily_hours=daily_hrs),
+                    height=280,
+                    alt=f"{subject}每日学习学时负荷与完成进度分布图",
+                )
+
+        per_rows = g_stats.get("per_subject") or []
+        if per_rows:
+            with st.container(border=True):
+                st.markdown("##### :material/table_chart: 全学科汇总指标明细")
+                summary_df = pd.DataFrame(
+                    [
+                        {
+                            "学科": r["subject"],
+                            "掌握进度": int(round(r["mastery_pct"])),
+                            "已掌握/总计": f"{r['mastered_count']}/{r['node_count']}",
+                            "薄弱/待复习": f"{r['weak_count']} / {r['due_count']}",
+                            "平均熟练度 EF": r["avg_ef"],
+                            "平均正确率": int(round(r["avg_quiz_pct"])),
+                            "累计投入学时": f"{r['done_hours']:g}h",
+                        }
+                        for r in per_rows
+                    ]
+                )
+                st.dataframe(
+                    summary_df,
+                    hide_index=True,
+                    width="stretch",
+                    key="dash_global_summary_df",
+                    alt="全站各学科学习进度与复习状态汇总表",
+                    column_config={
+                        "掌握进度": st.column_config.ProgressColumn("掌握进度", min_value=0, max_value=100, format="%d%%"),
+                        "平均正确率": st.column_config.ProgressColumn("平均正确率", min_value=0, max_value=100, format="%d%%"),
+                        "平均熟练度 EF": st.column_config.NumberColumn("平均 EF", format="%.2f"),
+                    },
+                )
 
 
 @st.fragment
@@ -739,11 +974,14 @@ def render_dashboard_page_zyh(
     db_connected: bool = False,
 ) -> None:
     """渲染清爽直观的双模学情总览看板页面。"""
+    g_overview = load_global_study_stats_zyh() if db_connected else {}
+    streak_days = int(g_overview.get("streak_days", 0)) if g_overview else 0
+    done_hrs_all = float(g_overview.get("total_done_hours", 0.0)) if g_overview else 0.0
     badges = (
         [
             ("数据实时同步", ":material/database:", "green"),
-            ("SM-2 遗忘曲线", ":material/show_chart:", "blue"),
-            ("学情智能推荐", ":material/auto_awesome:", "violet"),
+            (f"连续活跃 {streak_days} 天" if streak_days > 0 else "SM-2 遗忘曲线", ":material/local_fire_department:", "blue"),
+            (f"累计打卡 {done_hrs_all:g}h" if done_hrs_all > 0 else "学情智能推荐", ":material/auto_awesome:", "violet"),
         ]
         if db_connected
         else [("离线演示模式", ":material/cloud_off:", "orange")]
@@ -878,4 +1116,4 @@ def render_dashboard_page_zyh(
             )
 
     st.space("small")
-    render_dashboard_detail_fragment_zyh(subject, nodes, quiz_history, db_connected)
+    render_dashboard_detail_fragment_zyh(subject, nodes, tasks, quiz_history, db_connected)

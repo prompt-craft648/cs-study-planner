@@ -10,7 +10,7 @@
 
 ## 1. 项目简介
 
-面向计算机及工科大学生自主学习场景，打通 **“GitHub + Gitee 多源优质资源聚合 → 自定义前置依赖图谱与考试倒排 → 专业题库 / 错题回炉专练 / AI 举一反三 → 改进 SM-2 遗忘曲线复习 → 跨学科全局遗忘预警与番茄钟打卡 → Word / Markdown / `.ics` 日历导出与 JSON 全量备份”** 完整闭环，内置 4 套高对比护眼浅色主题、断网 SQLite 缓存（覆盖 5 门计算机核心学科 30 条精选种子资源）、21 节点 63 道工科专业离线题库、密钥脱敏零回显与一键重置演示库机制。
+面向计算机及工科大学生自主学习场景，打通 **“GitHub + Gitee 多源优质资源聚合与原生分页 → 热门专业课程 DAG 模板与自定义图谱/考试倒排 → 5 学科 33 节点 99 题专业题库 / Anki 主动回忆闪卡 / 错题回炉与可作答举一反三 / 流式学情感知 AI 学习教练 → 改进 SM-2 遗忘曲线复习与全学科对比负荷看板 → 番茄钟与单日批量打卡 → 单科/全科 Word、Markdown、CSV、错题本、`.ics` 日历导出与 JSON 全量备份”** 完整闭环，内置 4 套高对比护眼浅色主题（URL 状态同步）、断网 SQLite 缓存（覆盖 5 门核心学科 30 条精选种子资源）、5 大主流大模型一键预设、密钥脱敏零回显与一键重置演示库机制。
 
 ## 2. 系统界面预览
 
@@ -32,7 +32,7 @@
 
 | 成员 | 角色 | 学号 | 函数后缀红线 | 负责模块与目录 |
 | :--- | :--- | :--- | :---: | :--- |
-| 赵殷昊 | 组长 | `202412390430` | `_zyh` | `app.py`、`services/`、`ui/`、`scripts/`、`.github/`（AI 助学与错题剖析、4 套浅色护眼主题、自定义节点 CRUD、番茄钟打卡、Word/MD/`.ics` 导出、JSON 备份恢复与全链路压测） |
+| 赵殷昊 | 组长 | `202412390430` | `_zyh` | `app.py`、`services/`、`ui/`、`scripts/`、`.github/`（流式 AI 学习教练、Anki 闪卡速记、33 节点 99 题专业题库、全科对比与每日负荷双图、4 套护眼主题、自定义节点 CRUD、番茄钟与批量打卡、单科/全科 Word/MD/CSV/`.ics` 导出、JSON 备份恢复与全链路压测） |
 | 李政 | 组员 | `202412390415` | `_lz` | `core/`、`data/`、`tests/test_core_lz.py`（SQLite 事务与备份恢复、GitHub+Gitee 多源采集过滤、改进 SM-2 遗忘曲线、前置拓扑与考试感知动态排程、30 条种子资源） |
 
 ### 分支隔离与双端同步规范
@@ -51,17 +51,17 @@ cs-study-planner/
 ├── core/                         # 后端核心引擎（李政，函数全带 _lz）
 │   ├── models.py                 # 4 个 dataclass 数据模型
 │   ├── database.py               # SQLite 四表初始化、种子数据与 CRUD
-│   ├── fetcher.py                # GitHub API 检索、质量评分、缓存降级与学情推荐
+│   ├── fetcher.py                # GitHub + Gitee 多源检索、垃圾仓过滤、质量评分与学情推荐
 │   ├── forgetting.py             # 改进 SM-2 测验反馈、14天遗忘曲线与到期筛选
-│   └── planner.py                # Kahn 拓扑排序与 3 种动态重排（加速/补弱/学时重排）
-├── data/                         # 本地 SQLite 数据库（自动生成）与精选种子 JSON
+│   └── planner.py                # Kahn 拓扑排序与 3 种动态重排（加速/补弱/学时与考试截止日感知）
+├── data/                         # 本地 SQLite 数据库（自动生成）与 5 科 30 条精选种子 JSON
 ├── services/                     # 数据桥接、AI 助学与报告导出（赵殷昊，函数全带 _zyh）
-│   ├── data_bridge.py            # 前后端绝对路径桥接层（节点 CRUD、跨学科预警、JSON 备份/恢复、重置库）
-│   ├── ai_helper.py              # README 中文导读、AI 建路线、洗牌出题、错题剖析与密钥脱敏
-│   ├── exporter.py               # Markdown、正式黑白 Word (.docx) 与 RFC 5545 日历 (.ics) 导出
-│   └── mock_provider.py          # 21 节点 63 道真实工科专业题库与离线兜底数据
-├── ui/                           # 5 大 Streamlit 交互页面与 Apache ECharts 可视化（赵殷昊）
-├── tests/test_core_lz.py         # M1~M3 后端核心自测套件（李政）
+│   ├── data_bridge.py            # 前后端绝对路径桥接层（LRU 读缓存、全科统计、批量打卡、节点 CRUD、JSON 备份/恢复、重置库）
+│   ├── ai_helper.py              # GitHub/Gitee README 导读、5 套 CS 专业路线模板、流式 AI 教练、大模型预设、洗牌出题与错题剖析
+│   ├── exporter.py               # 单科/全科 Markdown & Word (.docx)、UTF-8-BOM CSV、错题精编本与 RFC 5545 日历 (.ics) 导出
+│   └── mock_provider.py          # 5 学科 33 节点 99 道真实工科专业题库与离线兜底数据
+├── ui/                           # 5 大 Streamlit 交互页面与 6 张 Apache ECharts 可视化（赵殷昊）
+├── tests/test_core_lz.py         # M1~M4 后端核心自测套件（李政）
 ├── scripts/test_e2e_zyh.py       # 阶段五全链路压测与全项目 AST 红线巡检（赵殷昊）
 ├── docs/                         # 部署说明、AI 辅助编程交互记录、小组会议纪要
 ├── .env.example                  # 可选 API 配置模板（复制为 .env 使用，不入库）

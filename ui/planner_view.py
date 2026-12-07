@@ -12,8 +12,9 @@ import time
 from typing import Any
 import streamlit as st
 
-from services.ai_helper import generate_learning_roadmap_zyh
+from services.ai_helper import generate_learning_roadmap_zyh, get_roadmap_presets_zyh
 from services.data_bridge import (
+    batch_toggle_tasks_done_zyh,
     delete_knowledge_node_zyh,
     delete_subject_zyh,
     generate_initial_plan_zyh,
@@ -91,7 +92,14 @@ def render_pomodoro_tick_zyh() -> None:
         st.session_state["pomo_running"] = False
         st.session_state["pomo_paused_left"] = 0
         st.session_state["pomo_end_ts"] = None
-        st.success("本轮专注计时已结束！可点击下方按钮直接打卡完成任务。", icon=":material/notifications_active:")
+        if not st.session_state.get("pomo_session_counted"):
+            st.session_state["pomo_completed_count"] = int(st.session_state.get("pomo_completed_count", 0)) + 1
+            st.session_state["pomo_session_counted"] = True
+        st.success(
+            "本轮专注计时已圆满结束！可点击下方「完成并打卡」，或一键切入 5 分钟短休放松。",
+            title="番茄钟完成提醒",
+            icon=":material/notifications_active:",
+        )
         st.progress(1.0, text="倒计时 00:00 · 已完成本轮专注")
         return
     ratio = max(0.0, min(1.0, 1.0 - (rem / total_secs)))
@@ -167,6 +175,7 @@ def render_pomodoro_fragment_zyh(subject: str, daily_hours: float) -> None:
                 st.session_state["pomo_total_secs"] = preset_secs
             st.session_state["pomo_end_ts"] = time.time() + left_s
             st.session_state["pomo_running"] = True
+            st.session_state["pomo_session_counted"] = False
             st.rerun()
     with b2:
         if st.button("暂停", icon=":material/pause:", disabled=not is_running, width="stretch"):
@@ -181,6 +190,7 @@ def render_pomodoro_fragment_zyh(subject: str, daily_hours: float) -> None:
             st.session_state["pomo_end_ts"] = None
             st.session_state["pomo_total_secs"] = preset_secs
             st.session_state["pomo_paused_left"] = preset_secs
+            st.session_state["pomo_session_counted"] = False
             st.rerun()
     with b4:
         if st.button(
@@ -196,12 +206,23 @@ def render_pomodoro_fragment_zyh(subject: str, daily_hours: float) -> None:
                     node_id=bound_task.get("node_id") if isinstance(bound_task.get("node_id"), int) else None,
                 )
                 if ok:
-                    st.session_state["pomo_completed_count"] = int(st.session_state.get("pomo_completed_count", 0)) + 1
+                    if not st.session_state.get("pomo_session_counted"):
+                        st.session_state["pomo_completed_count"] = int(st.session_state.get("pomo_completed_count", 0)) + 1
+                    st.session_state["pomo_session_counted"] = False
                     st.session_state["pomo_running"] = False
                     st.session_state["pomo_end_ts"] = None
                     st.session_state["pomo_paused_left"] = preset_secs
                     st.toast(f"已完成专注并打卡「{bound_task.get('node_name', '')}」！", icon=":material/check_circle:")
                     st.rerun(scope="app")
+
+    if not is_running and int(st.session_state.get("pomo_paused_left", preset_secs)) == 0:
+        if st.button("一键开始 5 分钟短休", icon=":material/coffee:", width="content", key=f"pomo_short_break_{subject}"):
+            st.session_state["pomo_total_secs"] = 5 * 60
+            st.session_state["pomo_paused_left"] = 5 * 60
+            st.session_state["pomo_end_ts"] = time.time() + 5 * 60
+            st.session_state["pomo_running"] = True
+            st.session_state["pomo_session_counted"] = False
+            st.rerun()
 
 
 def render_node_manager_body_zyh(subject: str, daily_hours: float) -> None:
@@ -356,6 +377,7 @@ def render_planner_timeline_body_zyh(subject: str, daily_hours: float) -> None:
             "仅看未完成",
             value=False,
             key=f"planner_only_pending_{subject}",
+            persist_state="session",
         )
     with ics_col:
         st.download_button(
@@ -391,6 +413,22 @@ def render_planner_timeline_body_zyh(subject: str, daily_hours: float) -> None:
         exp_label = f"{plan_date}{suffix}  ｜  {len(day_tasks)} 项 · 合计 {day_hours:g}h（已完成 {day_done}/{len(day_tasks)}）"
 
         with st.expander(exp_label, expanded=(is_today or is_overdue_day or g_idx < 2)):
+            pending_in_day = [t for t in day_tasks if not t.get("completed") and isinstance(t.get("id"), int)]
+            if len(pending_in_day) >= 2:
+                with st.container(horizontal=True, horizontal_alignment="right"):
+                    if st.button(
+                        f"一键打卡本组全部 {len(pending_in_day)} 项",
+                        icon=":material/done_all:",
+                        key=f"batch_done_{subject}_{plan_date}_{g_idx}",
+                        width="content",
+                    ):
+                        cnt = batch_toggle_tasks_done_zyh(pending_in_day, completed=True)
+                        if cnt > 0:
+                            for done_t in pending_in_day:
+                                st.session_state.pop(f"task_done_{subject}_{done_t['id']}", None)
+                            st.toast(f"已批量完成 {plan_date} 的 {cnt} 项学习任务！", icon=":material/check_circle:")
+                            st.rerun()
+
             for idx, task in enumerate(day_tasks):
                 old_done = bool(task.get("completed", 0))
                 task_id = task.get("id")
@@ -408,7 +446,7 @@ def render_planner_timeline_body_zyh(subject: str, daily_hours: float) -> None:
                         clean_reason += " · 按前置依赖深入学习本节"
 
                 with st.container(border=True):
-                    c_chk, c_main, c_meta = st.columns([0.45, 4.6, 1.5], vertical_alignment="center")
+                    c_chk, c_main, c_meta, c_quiz = st.columns([0.42, 4.15, 1.25, 0.92], vertical_alignment="center")
                     with c_chk:
                         if isinstance(task_id, int):
                             st.checkbox(
@@ -433,12 +471,45 @@ def render_planner_timeline_body_zyh(subject: str, daily_hours: float) -> None:
                             st.badge(f"{task.get('allocated_hours', 1.0):g}h", icon=":material/schedule:", color="gray")
                             p_val = int(task.get("priority", 2))
                             st.badge(f"P{p_val}", color="red" if p_val == 1 else "gray")
+                    with c_quiz:
+                        if node_name and st.button(
+                            "刷题",
+                            icon=":material/quiz:",
+                            key=f"task_go_quiz_{subject}_{task_id or idx}_{g_idx}",
+                            width="stretch",
+                        ):
+                            st.session_state["pending_quiz_node"] = node_name
+                            st.session_state["pending_quiz_view"] = "在线自测"
+                            st.session_state["pending_switch_page"] = "AI 刷题与错题本"
+                            st.rerun(scope="app")
 
 
 @st.dialog("创建新计算机学科学习路线", position="right", width="medium")
 def open_create_roadmap_dialog_zyh() -> None:
-    """右侧抽屉弹窗：AI 或离线生成任意计算机学科 6 节点拓扑学习路线并自动切换。"""
-    st.caption("输入任意计算机方向主题，系统将生成带前置依赖的拓扑路线并自动初始化日程。")
+    """右侧抽屉弹窗：提供热门专业课程一键模板与 AI/离线生成 6 节点拓扑学习路线。"""
+    st.caption("可直接点击下方热门 CS 课程模板一键预览，或输入任意计算机方向主题自定义生成。")
+    presets = get_roadmap_presets_zyh()
+    picked_preset = st.pills(
+        "热门计算机专业课程模板",
+        options=list(presets.keys()),
+        selection_mode="single",
+        key="roadmap_preset_pills",
+    )
+    if picked_preset and picked_preset != st.session_state.get("_last_roadmap_preset"):
+        st.session_state["_last_roadmap_preset"] = picked_preset
+        with st.spinner(f"正在装载《{picked_preset}》专业 DAG 路线..."):
+            roadmap_pack = generate_learning_roadmap_zyh(
+                subject=picked_preset,
+                goal=str(presets[picked_preset]["goal"]),
+                api_key="",
+            )
+            st.session_state["preview_roadmap"] = {
+                "subject": picked_preset,
+                "pack": roadmap_pack,
+            }
+    elif not picked_preset:
+        st.session_state["_last_roadmap_preset"] = None
+
     with st.form("create_roadmap_form"):
         new_subj = st.text_input("目标学科 / 技术主题", placeholder="例如：计算机网络、Linux运维、PyTorch深度学习...")
         new_goal = st.text_input("个人学习目标（可选）", placeholder="例如：3周掌握核心原理并完成期末实战项目")
@@ -507,7 +578,15 @@ def render_planner_workspace_fragment_zyh(
     nodes: list[dict[str, Any]],
     all_subjects: list[str] | None = None,
 ) -> None:
-    """局部刷新片段：动态学时滑块、考试日期倒排、重排控制台与任务打卡时间线均在局部完成，零整页闪烁。"""
+    """局部刷新片段：动态学时滑块、考试日期倒排、一键采纳重排与任务打卡时间线均在局部完成。"""
+    pending_hrs = st.session_state.pop("pending_planner_hours", None)
+    if isinstance(pending_hrs, (int, float)):
+        clamped_hrs = round(min(6.0, max(0.5, float(pending_hrs) * 2)) / 2, 1)
+        st.session_state["daily_hours"] = clamped_hrs
+        st.session_state["planner_hours_slider"] = clamped_hrs
+    elif "planner_hours_slider" not in st.session_state:
+        st.session_state["planner_hours_slider"] = float(st.session_state.get("daily_hours", 2.0))
+
     with st.container(border=True):
         ctrl_l, ctrl_exam, ctrl_btn, ctrl_manage = st.columns([2.2, 1.4, 1.5, 1.2], vertical_alignment="bottom")
         with ctrl_l:
@@ -515,7 +594,6 @@ def render_planner_workspace_fragment_zyh(
                 "每日可投入学习时长（小时）",
                 min_value=0.5,
                 max_value=6.0,
-                value=float(st.session_state.get("daily_hours", 2.0)),
                 step=0.5,
                 key="planner_hours_slider",
             )
@@ -576,11 +654,35 @@ def render_planner_workspace_fragment_zyh(
                     f"未掌握知识点余量 **{budget_info['remaining_hours']:g}h**，当前每日 **{daily_hours:g}h** 可按期完成。"
                 )
             else:
-                st.warning(
-                    f"距目标日仅剩 **{budget_info['days_left']} 天**，未掌握余量 **{budget_info['remaining_hours']:g}h**；"
-                    f"建议将每日学时调高至 **{budget_info['recommended_hours']:g}h** 并点击「按学情动态重排」。",
-                    icon=":material/alarm:",
-                )
+                rec_h = float(budget_info["recommended_hours"])
+                warn_c, adopt_c = st.columns([3.6, 1.4], vertical_alignment="center")
+                with warn_c:
+                    st.warning(
+                        f"距目标日仅剩 **{budget_info['days_left']} 天**，未掌握余量 **{budget_info['remaining_hours']:g}h**；"
+                        f"建议将每日学时调高至 **{rec_h:g}h**。",
+                        icon=":material/alarm:",
+                    )
+                with adopt_c:
+                    if st.button(
+                        f"采纳 {rec_h:g}h 并重排",
+                        icon=":material/bolt:",
+                        type="primary",
+                        width="stretch",
+                        key=f"adopt_budget_btn_{subject}",
+                    ):
+                        step_h = round(min(6.0, max(0.5, round(rec_h * 2) / 2)), 1)
+                        res_adopt = trigger_dynamic_replan_zyh(
+                            subject,
+                            step_h,
+                            trigger_reason="hours_changed",
+                            exam_date=exam_date.isoformat(),
+                        )
+                        if res_adopt.get("ok"):
+                            st.session_state["pending_planner_hours"] = step_h
+                            clean_adjs = [format_plan_reason_zyh(a) for a in (res_adopt.get("adjustments") or [])]
+                            st.session_state.setdefault("last_replan_adjustments", {})[subject] = clean_adjs
+                            st.toast(f"已采纳每日 {step_h:g}h 并完成动态重排！", icon=":material/check_circle:")
+                            st.rerun()
 
     last_adjs = st.session_state.get("last_replan_adjustments", {}).get(subject)
     if last_adjs:

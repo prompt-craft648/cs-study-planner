@@ -7,6 +7,7 @@ AI 助学服务层（赵殷昊维护）。
 所有自定义函数严格以 _zyh 结尾。
 """
 
+from collections.abc import Iterator
 import hashlib
 import json
 import logging
@@ -151,7 +152,7 @@ def call_llm_json_zyh(
     try:
         from openai import OpenAI
 
-        client = OpenAI(api_key=final_key, base_url=final_url, timeout=timeout)
+        client = OpenAI(api_key=final_key, base_url=final_url, timeout=timeout, max_retries=0)
         response = client.chat.completions.create(
             model=final_model,
             messages=[
@@ -169,8 +170,13 @@ def call_llm_json_zyh(
 
 
 def fetch_readme_snippet_zyh(url: str, timeout: int = 4) -> str:
-    """尝试拉取 GitHub 仓库 README 前 2500 字符摘要，失败或非 GitHub 链接返回空串。"""
-    if not isinstance(url, str) or "github.com/" not in url.lower():
+    """尝试拉取 GitHub 或 Gitee 仓库 README 前 2500 字符摘要，失败或非代码托管链接返回空串。"""
+    if not isinstance(url, str):
+        return ""
+    low = url.strip().lower()
+    is_github = "github.com/" in low
+    is_gitee = "gitee.com/" in low
+    if not (is_github or is_gitee):
         return ""
     try:
         parsed = urlparse(url.strip())
@@ -178,10 +184,13 @@ def fetch_readme_snippet_zyh(url: str, timeout: int = 4) -> str:
         if len(parts) < 2:
             return ""
         owner, repo = parts[0], parts[1].removesuffix(".git")
-        headers = {"User-Agent": "CS-Study-Planner/1.0"}
+        headers = {"User-Agent": "CS-Study-Planner/1.2"}
         for branch in ("main", "master"):
             for filename in ("README.md", "README_zh.md", "readme.md"):
-                raw_url = f"https://raw.githubusercontent.com/{owner}/{repo}/{branch}/{filename}"
+                if is_github:
+                    raw_url = f"https://raw.githubusercontent.com/{owner}/{repo}/{branch}/{filename}"
+                else:
+                    raw_url = f"https://gitee.com/{owner}/{repo}/raw/{branch}/{filename}"
                 resp = requests.get(raw_url, headers=headers, timeout=timeout)
                 if resp.status_code == 200 and resp.text.strip():
                     return resp.text[:2500]
@@ -309,6 +318,67 @@ def normalize_roadmap_nodes_zyh(subject: str, raw_nodes: list[dict[str, Any]]) -
     return clean_nodes
 
 
+def get_roadmap_presets_zyh() -> dict[str, dict[str, Any]]:
+    """返回内置 5 大高频计算机专业课程的 DAG 拓扑路线模板，离线也可直接生成高质量路线。"""
+    return {
+        "计算机网络": {
+            "goal": "系统掌握 TCP/IP 协议栈、HTTP/HTTPS 与 Socket 网络编程实战",
+            "nodes": [
+                ("网络分层与协议栈", "掌握 OSI 七层与 TCP/IP 四层模型的数据封装、复用与分用流程", [], 1.5, 1),
+                ("数据链路与ARP", "理解以太网成帧、CRC 校验、交换机自学习与 ARP 地址解析协议", ["网络分层与协议栈"], 2.0, 2),
+                ("IP寻址与路由转发", "掌握 CIDR 子网划分、最长前缀匹配、TTL 与 ICMP 诊断机制", ["数据链路与ARP"], 2.5, 3),
+                ("TCP可靠传输与拥塞控制", "精通三次握手、四次挥手 2MSL、滑动窗口与慢开始拥塞控制", ["IP寻址与路由转发"], 3.0, 4),
+                ("HTTP与HTTPS安全通信", "掌握 HTTP 幂等性、缓存协商(304)与 TLS 混合加密握手原理", ["TCP可靠传输与拥塞控制"], 2.0, 3),
+                ("DNS与Socket编程实战", "掌握 DNS 递归迭代解析与 Python Socket 并发通信与粘包处理", ["HTTP与HTTPS安全通信"], 2.5, 4),
+            ],
+        },
+        "操作系统": {
+            "goal": "掌握进程调度、并发同步、虚拟内存与 Linux 系统调用机制",
+            "nodes": [
+                ("进程与线程模型", "区分进程资源分配与线程调度边界、状态转换及 CPython GIL 影响", [], 1.5, 1),
+                ("CPU调度算法", "对比 FCFS、SJF、时间片轮转(RR)与多级反馈队列(MLFQ)优劣", ["进程与线程模型"], 2.0, 2),
+                ("并发同步与死锁", "精通互斥锁、信号量 PV 操作、死锁四必要条件与银行家避免算法", ["CPU调度算法"], 3.0, 4),
+                ("虚拟内存与页面置换", "掌握多级页表、TLB 快表、LRU/FIFO 置换与系统抖动成因", ["进程与线程模型"], 2.5, 4),
+                ("文件系统与磁盘IO", "理解 Linux inode 与目录项分离、软硬链接差异与 SCAN 磁盘调度", ["虚拟内存与页面置换"], 2.0, 3),
+                ("Linux系统调用与实战", "掌握用户态/内核态切换、fork 写时复制(COW)与 epoll I/O 多路复用", ["并发同步与死锁", "文件系统与磁盘IO"], 3.0, 5),
+            ],
+        },
+        "算法与竞赛": {
+            "goal": "攻克高频笔试与竞赛核心模板，具备独立建模与复杂度分析能力",
+            "nodes": [
+                ("二分与双指针技巧", "掌握整数/实数二分边界模板、滑动窗口与同向双指针优化", [], 2.0, 2),
+                ("前缀和与差分数组", "利用一维/二维前缀和与差分将区间查询修改降至 O(1)", ["二分与双指针技巧"], 1.5, 2),
+                ("DFS与BFS搜索剪枝", "精通回溯全排列、状态去重、最短路 BFS 与可行性剪枝", ["二分与双指针技巧"], 2.5, 3),
+                ("贪心与并查集", "掌握区间调度贪心证明与带路径压缩的并查集连通块维护", ["DFS与BFS搜索剪枝"], 2.0, 3),
+                ("动态规划经典模型", "攻克 0-1/完全背包、最长上升子序列(LIS)与区间/状态机 DP", ["贪心与并查集"], 3.5, 5),
+                ("图论最短路与最小生成树", "精通 Dijkstra 堆优化、Kahn 拓扑排序与 Kruskal 最小生成树", ["动态规划经典模型"], 3.0, 5),
+            ],
+        },
+        "PyTorch深度学习": {
+            "goal": "从张量自动微分到搭建训练完整神经网络与迁移学习微调",
+            "nodes": [
+                ("Tensor张量与自动微分", "掌握张量广播、GPU 迁移与 Autograd 动态计算图梯度反传", [], 1.5, 1),
+                ("Dataset与数据加载管道", "编写自定义 Dataset、DataLoader 批处理与图像/文本增强", ["Tensor张量与自动微分"], 2.0, 2),
+                ("神经网络模块化构建", "使用 nn.Module 搭建 MLP/CNN、损失函数与 AdamW 优化器", ["Dataset与数据加载管道"], 2.5, 3),
+                ("训练循环与正则防过拟合", "掌握学习率调度、Dropout、BatchNorm 与早停验证集监控", ["神经网络模块化构建"], 2.5, 3),
+                ("Transformer与注意力机制", "理解自注意力缩放点积、多头注意力与位置编码核心实现", ["训练循环与正则防过拟合"], 3.0, 4),
+                ("预训练模型微调与部署", "完成 HuggingFace/ONNX 迁移学习微调与推理加速实战", ["Transformer与注意力机制"], 3.0, 5),
+            ],
+        },
+        "Linux与Docker": {
+            "goal": "具备服务器日常运维、Shell 自动化与容器化一键部署能力",
+            "nodes": [
+                ("Linux目录与权限管理", "熟练使用文件系统命令、chmod/chown 权限模型与软硬链接", [], 1.5, 1),
+                ("文本三剑客与管道流", "掌握 grep、sed、awk 文本过滤分析与重定向管道组合", ["Linux目录与权限管理"], 2.0, 2),
+                ("进程服务与网络排错", "使用 ps/top/ss/curl/journalctl 定位端口占用与系统瓶颈", ["文本三剑客与管道流"], 2.0, 3),
+                ("Shell脚本自动化", "编写带参数校验、循环与日志落盘的定时巡检与备份脚本", ["进程服务与网络排错"], 2.0, 3),
+                ("Docker镜像与Dockerfile", "理解分层镜像、多阶段构建、数据卷持久化与容器网络", ["Shell脚本自动化"], 2.5, 4),
+                ("Compose多容器编排部署", "使用 docker-compose 编排 Web + 数据库服务并上线健康检查", ["Docker镜像与Dockerfile"], 2.5, 4),
+            ],
+        },
+    }
+
+
 def generate_learning_roadmap_zyh(
     subject: str,
     goal: str = "",
@@ -316,7 +386,7 @@ def generate_learning_roadmap_zyh(
     base_url: str = "",
     model: str = "",
 ) -> dict[str, Any]:
-    """为任意计算机学习主题生成 6 个带前置依赖的知识点路线，无 Key 时自动离线生成。"""
+    """为任意计算机学习主题生成 6 个带前置依赖的知识点路线，无 Key 时优先匹配专业学科模板。"""
     subj = subject.strip() or "计算机综合技能"
     goal_txt = goal.strip() or "系统掌握核心原理并完成工程实践"
 
@@ -332,6 +402,33 @@ def generate_learning_roadmap_zyh(
         normalized = normalize_roadmap_nodes_zyh(subj, res["data"])
         if len(normalized) >= 3:
             return {"ok": True, "mode": "ai", "nodes": normalized, "message": f"AI 已生成《{subj}》{len(normalized)} 个路线节点"}
+
+    presets = get_roadmap_presets_zyh()
+    matched_preset = presets.get(subj)
+    if matched_preset is None:
+        for p_key, p_val in presets.items():
+            if p_key in subj or subj in p_key:
+                matched_preset = p_val
+                break
+
+    if matched_preset is not None:
+        raw_preset = [
+            {
+                "name": t[0],
+                "description": t[1],
+                "prerequisites": list(t[2]),
+                "estimated_hours": t[3],
+                "difficulty": t[4],
+            }
+            for t in matched_preset["nodes"]
+        ]
+        normalized_preset = normalize_roadmap_nodes_zyh(subj, raw_preset)
+        return {
+            "ok": True,
+            "mode": "offline",
+            "nodes": normalized_preset,
+            "message": f"已采用内置《{subj}》专业课程 DAG 拓扑模板（共 {len(normalized_preset)} 个核心节点）",
+        }
 
     offline_templates = [
         ("核心概念与环境搭建", f"理解{subj}的基本概念、应用场景并完成开发环境配置", [], 1.5, 1),
@@ -504,3 +601,190 @@ def explain_wrong_question_zyh(
         "variant_question": alt_q,
         "message": res.get("error", "已生成离线错因剖析与同类巩固题"),
     }
+
+
+def get_ai_provider_presets_zyh() -> dict[str, dict[str, str]]:
+    """返回主流 OpenAI 兼容大模型服务商一键配置预设，便于快速切换模型后端。"""
+    return {
+        "智谱 GLM": {
+            "base_url": "https://open.bigmodel.cn/api/paas/v4/",
+            "model": "glm-4-flash",
+            "hint": "智谱开放平台，glm-4-flash 响应快且支持免费额度",
+        },
+        "DeepSeek": {
+            "base_url": "https://api.deepseek.com/v1",
+            "model": "deepseek-chat",
+            "hint": "DeepSeek 官方兼容接口，擅长代码与算法推理解析",
+        },
+        "通义千问": {
+            "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+            "model": "qwen-plus",
+            "hint": "阿里云百炼 OpenAI 兼容端点，中文工科理解均衡",
+        },
+        "Moonshot Kimi": {
+            "base_url": "https://api.moonshot.cn/v1",
+            "model": "moonshot-v1-8k",
+            "hint": "月之暗面长上下文模型，适合文档总结与概念拆解",
+        },
+        "本地 Ollama": {
+            "base_url": "http://127.0.0.1:11434/v1",
+            "model": "qwen2.5:7b",
+            "hint": "本机局域网私有部署，无需外网 Key 即可零成本运行",
+        },
+    }
+
+
+def build_study_context_summary_zyh(
+    subject: str,
+    nodes: list[dict[str, Any]],
+    due_nodes: list[dict[str, Any]],
+    quiz_history: list[dict[str, Any]],
+) -> str:
+    """将当前学科知识图谱、高危遗忘节点与高频错题提炼为结构化上下文，赋能 AI 学习教练。"""
+    total = len(nodes)
+    mastered = [str(n.get("name", "")) for n in nodes if n.get("status") == "mastered"]
+    weak = [str(n.get("name", "")) for n in nodes if n.get("status") == "weak"]
+    learning = [str(n.get("name", "")) for n in nodes if n.get("status") == "learning"]
+    pending = [str(n.get("name", "")) for n in nodes if n.get("status") == "pending"]
+
+    due_lines = [
+        f"{d.get('name', '')}(保留率{d.get('current_retention', 0)}%, 下次复习{d.get('next_review_date') or '-'})"
+        for d in (due_nodes or [])[:4]
+    ]
+    recent_wrongs: list[str] = []
+    for rec in (quiz_history or [])[:6]:
+        r_node = str(rec.get("node_name", ""))
+        for w in (rec.get("wrong_details") or [])[:2]:
+            q_s = str(w.get("question", "")).strip()
+            if q_s:
+                recent_wrongs.append(f"[{r_node}] {q_s[:60]}（正解：{str(w.get('correct_answer', ''))[:32]}）")
+        if len(recent_wrongs) >= 4:
+            break
+
+    return "\n".join(
+        [
+            f"当前学习学科：《{subject}》（共 {total} 个知识点）",
+            f"- 已掌握({len(mastered)})：{'、'.join(mastered) or '暂无'}",
+            f"- 薄弱待补({len(weak)})：{'、'.join(weak) or '暂无'}",
+            f"- 学习中({len(learning)})：{'、'.join(learning) or '暂无'}",
+            f"- 未开始({len(pending)})：{'、'.join(pending[:5]) or '暂无'}",
+            f"- 高危/到期复习：{'；'.join(due_lines) or '当前记忆状态健康'}",
+            f"- 近期典型错题：{'；'.join(recent_wrongs) or '暂无错题记录'}",
+        ]
+    )
+
+
+def stream_ai_tutor_reply_zyh(
+    user_message: str,
+    subject: str,
+    nodes: list[dict[str, Any]],
+    due_nodes: list[dict[str, Any]],
+    quiz_history: list[dict[str, Any]],
+    chat_history: list[dict[str, str]] | None = None,
+    api_key: str = "",
+    base_url: str = "",
+    model: str = "",
+) -> tuple[str, Iterator[str]]:
+    """流式生成学情感知 AI 学习教练回复；未配置密钥或网络异常时自动切换基于真实学情的离线流式诊断。"""
+    context_text = build_study_context_summary_zyh(subject, nodes, due_nodes, quiz_history)
+    env_cfg = load_env_config_zyh()
+    final_key = (api_key or env_cfg.get("AI_API_KEY", "")).strip()
+    final_url = (base_url or env_cfg.get("AI_BASE_URL", "")).strip() or "https://open.bigmodel.cn/api/paas/v4/"
+    final_model = (model or env_cfg.get("AI_MODEL", "")).strip() or "glm-4-flash"
+
+    def build_offline_reply_zyh() -> str:
+        """结合当前学科 SQLite 真实节点与错题数据构造个性化离线学习建议。"""
+        q_clean = user_message.strip()
+        weak_nodes = [n for n in nodes if n.get("status") == "weak"]
+        next_node = (
+            due_nodes[0]
+            if due_nodes
+            else (weak_nodes[0] if weak_nodes else next((n for n in nodes if n.get("status") != "mastered"), None))
+        )
+        focus_name = str(next_node.get("name", "核心基础")) if next_node else "综合实战"
+        focus_desc = str(next_node.get("description", "")) if next_node else ""
+        focus_pre = "、".join(next_node.get("prerequisites") or []) if next_node else ""
+        wrong_count = sum(len(r.get("wrong_details") or []) for r in (quiz_history or []))
+
+        parts = [
+            f"### 📘《{subject}》离线学情教练诊断",
+            f"已基于本地 SQLite 实时学情，针对你的提问 **「{q_clean[:48]}」** 生成专属行动建议：\n",
+            "#### 1. 当前核心定位",
+            f"- **最优先攻克节点**：`{focus_name}`"
+            + (f"（前置依赖：`{focus_pre}`）" if focus_pre else "（基础起始节点，可直接推进）"),
+        ]
+        if focus_desc:
+            parts.append(f"- **考核要点**：{focus_desc}")
+        if due_nodes:
+            due_str = "、".join(f"**{d.get('name')}**({d.get('current_retention')}%)" for d in due_nodes[:3])
+            parts.append(f"- **记忆衰退预警**：{due_str} 已接近或跌破 70% 记忆警戒线，需优先复习。")
+        parts.extend(
+            [
+                "",
+                "#### 2. 推荐 45 分钟高效复习节奏",
+                f"1. **前 15 分钟（费曼复述）**：不看资料，尝试口述或手写 `{focus_name}` 的核心定义、边界条件与 1 个反例；",
+                f"2. **中间 20 分钟（靶向刷题）**：切到本页「在线自测」或「闪卡速记」完成 `{focus_name}` 自测（当前累计历史错题 {wrong_count} 道）；",
+                "3. **最后 10 分钟（SM-2 闭环）**：提交答卷触发间隔重算，并在「动态学习规划」中查看自动生成的次日日程。",
+                "",
+                "> 💡 提示：当前为离线规则助教模式；在「报告导出与设置」配置大模型 API Key（或本地 Ollama）后即可解锁深度自由追问与代码逐行辅导。",
+            ]
+        )
+        return "\n".join(parts)
+
+    def offline_gen_zyh() -> Iterator[str]:
+        """将离线学情诊断按段落流式输出，保持与在线大模型一致的顺滑阅读体验。"""
+        text = build_offline_reply_zyh()
+        for line in text.splitlines(keepends=True):
+            yield line
+
+    if not final_key:
+        return "offline", offline_gen_zyh()
+
+    sys_prompt = (
+        "你是 CS-Planner 工科计算机智能学习教练（熟悉数据结构、Python、MySQL、计网、操作系统与 SM-2 记忆曲线）。"
+        "请结合下方学生的真实学习数据给出简洁、精准、可立刻执行的中文回答（支持 Markdown 列表与精简代码块，避免空洞套话）：\n\n"
+        f"{context_text}"
+    )
+    messages: list[dict[str, str]] = [{"role": "system", "content": sys_prompt}]
+    for m in (chat_history or [])[-6:]:
+        role = m.get("role", "")
+        content = str(m.get("content", "")).strip()
+        if role in ("user", "assistant") and content:
+            messages.append({"role": role, "content": content[:1200]})
+    messages.append({"role": "user", "content": user_message.strip()})
+
+    try:
+        from openai import OpenAI
+
+        client = OpenAI(api_key=final_key, base_url=final_url, timeout=18, max_retries=0)
+        stream = client.chat.completions.create(
+            model=final_model,
+            messages=messages,
+            temperature=0.4,
+            stream=True,
+        )
+
+        def online_gen_zyh() -> Iterator[str]:
+            """逐块产出大模型 SSE 增量文本，若流中断则自动平滑追加离线提示。"""
+            yielded_any = False
+            try:
+                for chunk in stream:
+                    choices = getattr(chunk, "choices", None) or []
+                    if not choices:
+                        continue
+                    delta = getattr(choices[0], "delta", None)
+                    piece = getattr(delta, "content", None) if delta is not None else None
+                    if piece:
+                        yielded_any = True
+                        yield piece
+            except Exception as exc:
+                LOGGER.warning("AI 流式对话中断: %s", exc)
+                if not yielded_any:
+                    yield from offline_gen_zyh()
+                else:
+                    yield "\n\n> ⚠️ 网络流式传输中断，以上为已接收内容。"
+
+        return "ai", online_gen_zyh()
+    except Exception as exc:
+        LOGGER.warning("启动 AI 流式助教失败，自动切换离线学情教练: %s", exc)
+        return "offline", offline_gen_zyh()

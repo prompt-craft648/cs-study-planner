@@ -510,6 +510,80 @@ def inject_custom_css_zyh() -> None:
             background: {accent};
             display: inline-block;
         }}
+
+        /* 侧边栏轻量全站学习成就微统计 */
+        .cs-side-stats {{
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 6px;
+            margin-top: 8px;
+        }}
+        .cs-side-stat-box {{
+            background: rgba(255, 255, 255, 0.85);
+            border: 1px solid rgba(15, 23, 42, 0.06);
+            border-radius: 9px;
+            padding: 7px 9px;
+        }}
+        .cs-side-stat-val {{
+            font-size: 14px;
+            font-weight: 800;
+            color: #0F172A;
+            line-height: 1.2;
+        }}
+        .cs-side-stat-lbl {{
+            font-size: 10.5px;
+            color: #64748B;
+            margin-top: 2px;
+        }}
+
+        /* 主动回忆闪卡卡片表面（与当前护眼主题同步） */
+        .cs-flashcard {{
+            background: {hero_bg};
+            border: 1.5px solid {accent_border};
+            border-radius: 16px;
+            padding: 26px 28px;
+            margin: 8px 0 12px 0;
+            box-shadow: 0 4px 18px -6px {accent_glow}, 0 1px 3px rgba(15, 23, 42, 0.05);
+            animation: csFadeSlide 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+        }}
+        .cs-flashcard-tag {{
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.06em;
+            color: {accent_text};
+            background: {accent_soft};
+            border: 1px solid {accent_border};
+            padding: 3px 10px;
+            border-radius: 999px;
+            margin-bottom: 12px;
+        }}
+        .cs-flashcard-title {{
+            font-family: 'Segoe UI', 'Microsoft YaHei', sans-serif;
+            font-size: 20px;
+            font-weight: 800;
+            color: #0F172A;
+            margin: 0 0 8px 0;
+            line-height: 1.35;
+        }}
+        .cs-flashcard-body {{
+            font-size: 14px;
+            color: #334155;
+            line-height: 1.65;
+            margin: 0;
+        }}
+
+        /* AI 教练对话气泡柔和层次 */
+        div[data-testid="stChatMessage"] {{
+            background-color: #FFFFFF;
+            border: 1px solid rgba(15, 23, 42, 0.07);
+            border-radius: 12px;
+            padding: 12px 14px;
+            margin-bottom: 8px;
+            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+        }}
         </style>
         """
     )
@@ -561,7 +635,48 @@ def render_sidebar_footer_zyh(all_ready: bool, db_connected: bool) -> None:
                 <span>{escape(status_txt)}</span>
             </div>
             <div class="cs-side-meta">遗忘曲线 · 拓扑排程 · AI 助学</div>
-            <div class="cs-side-meta">v1.1 · 赵殷昊 / 李政</div>
+            <div class="cs-side-meta">v1.2 · 赵殷昊 / 李政</div>
+        </div>
+        """
+    )
+
+
+def render_sidebar_stats_zyh(
+    due_count: int, streak_days: int, mastered_total: int, total_nodes: int
+) -> None:
+    """渲染侧边栏紧凑双格学习概览（全站待复习预警与全站掌握进度/连续活跃）。"""
+    due_color = "#DC2626" if due_count > 0 else "#059669"
+    due_label = "全站待复习" if due_count > 0 else "记忆状态健康"
+    streak_txt = f"{streak_days} 天" if streak_days > 0 else f"{mastered_total}/{total_nodes}"
+    streak_lbl = "连续活跃学习" if streak_days > 0 else "全站已掌握"
+    st.html(
+        f"""
+        <div class="cs-side-stats">
+            <div class="cs-side-stat-box">
+                <div class="cs-side-stat-val" style="color:{due_color};">{int(due_count)} 项</div>
+                <div class="cs-side-stat-lbl">{escape(due_label)}</div>
+            </div>
+            <div class="cs-side-stat-box">
+                <div class="cs-side-stat-val">{escape(streak_txt)}</div>
+                <div class="cs-side-stat-lbl">{escape(streak_lbl)}</div>
+            </div>
+        </div>
+        """
+    )
+
+
+def render_flashcard_surface_zyh(
+    kicker: str, title: str, body: str, meta: str = ""
+) -> None:
+    """渲染主动回忆闪卡正/反面高质感视觉卡面，自动跟随当前护眼主题。"""
+    meta_html = f'<div style="font-size:12px;color:#64748B;margin-top:12px;">{escape(meta)}</div>' if meta else ""
+    st.html(
+        f"""
+        <div class="cs-flashcard">
+            <div class="cs-flashcard-tag">{escape(kicker)}</div>
+            <div class="cs-flashcard-title">{escape(title)}</div>
+            <p class="cs-flashcard-body">{escape(body)}</p>
+            {meta_html}
         </div>
         """
     )

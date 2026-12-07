@@ -10,6 +10,8 @@ import streamlit as st
 from services.data_bridge import (
     DEFAULT_DB_PATH,
     ensure_backend_db_zyh,
+    load_global_due_reviews_zyh,
+    load_global_study_stats_zyh,
     load_nodes_zyh,
     load_quiz_history_zyh,
     load_resources_zyh,
@@ -30,6 +32,7 @@ from ui.styles import (
     render_sidebar_brand_zyh,
     render_sidebar_footer_zyh,
     render_sidebar_section_label_zyh,
+    render_sidebar_stats_zyh,
 )
 
 NAV_PAGES = [
@@ -54,7 +57,7 @@ def init_session_state_zyh() -> tuple[list[str], bool]:
     pending_subj = st.session_state.pop("pending_switch_subject", None)
     if pending_subj and pending_subj in subjects:
         st.session_state["sidebar_subject"] = pending_subj
-    elif st.session_state.get("sidebar_subject") not in subjects and subjects:
+    elif "sidebar_subject" in st.session_state and st.session_state["sidebar_subject"] not in subjects and subjects:
         st.session_state["sidebar_subject"] = subjects[0]
 
     pending_page = st.session_state.pop("pending_switch_page", None)
@@ -85,38 +88,53 @@ def render_sidebar_zyh(subjects: list[str], db_connected: bool) -> tuple[str, st
         subject = st.selectbox(
             "当前学习学科",
             subjects,
+            index=0,
             label_visibility="collapsed",
             key="sidebar_subject",
+            bind="query-params",
         )
+        subject = str(subject or subjects[0])
 
-        # 基于缓存的学科迷你掌握进度（0.01ms 内存命中，随时感知学习推进度）
+        # 基于缓存的学科迷你掌握进度与全站学习概览（0.01ms 内存命中）
         subj_nodes = load_nodes_zyh(subject)
         total_n = len(subj_nodes)
         mastered_n = sum(1 for n in subj_nodes if n.get("status") == "mastered")
         pct = mastered_n / total_n if total_n else 0.0
         st.progress(pct, text=f"已掌握 {mastered_n}/{total_n} 个知识点（{int(pct * 100)}%）")
 
+        g_stats = load_global_study_stats_zyh()
+        g_due = load_global_due_reviews_zyh() if db_connected else []
+        render_sidebar_stats_zyh(
+            due_count=len(g_due),
+            streak_days=int(g_stats.get("streak_days", 0)),
+            mastered_total=int(g_stats.get("total_mastered", mastered_n)),
+            total_nodes=int(g_stats.get("total_nodes", total_n)),
+        )
+
         render_sidebar_section_label_zyh("工作台导航")
         page = st.radio(
             "功能模块",
             NAV_PAGES,
+            index=0,
             format_func=format_nav_label_zyh,
             label_visibility="collapsed",
             key="sidebar_page",
+            bind="query-params",
         )
+        page = str(page or NAV_PAGES[0])
 
         render_sidebar_section_label_zyh("护眼色调")
-        if "ui_theme_preset" not in st.session_state:
-            st.session_state["ui_theme_preset"] = DEFAULT_THEME_PRESET
         chosen_theme = st.segmented_control(
             "界面色调",
             options=get_theme_preset_names_zyh(),
+            default=DEFAULT_THEME_PRESET,
             format_func=format_theme_short_label_zyh,
             required=True,
             wrap=False,
             width="stretch",
             label_visibility="collapsed",
             key="ui_theme_preset",
+            bind="query-params",
         )
         st.caption(f"当前：{format_theme_preset_label_zyh(str(chosen_theme or DEFAULT_THEME_PRESET))}")
 

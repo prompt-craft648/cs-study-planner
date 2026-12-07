@@ -9,7 +9,8 @@
 
 from collections import OrderedDict
 from contextlib import closing
-from datetime import date, datetime
+import copy
+from datetime import date, datetime, timedelta
 import json
 import logging
 import os
@@ -58,30 +59,19 @@ def bump_data_cache_zyh() -> int:
 
 
 def get_cached_value_zyh(cache_key: tuple[Any, ...]) -> tuple[bool, Any]:
-    """从有界 LRU 读缓存获取结果并深拷贝外层字典列表，防止调用方修改污染缓存。"""
+    """从有界 LRU 读缓存获取结果并深拷贝可变容器，防止调用方修改污染缓存。"""
     if cache_key not in _READ_CACHE:
         return False, None
     _READ_CACHE.move_to_end(cache_key)
     val = _READ_CACHE[cache_key]
-    if isinstance(val, list):
-        return True, [dict(item) if isinstance(item, dict) else item for item in val]
-    if isinstance(val, dict):
-        return True, dict(val)
-    if isinstance(val, tuple):
-        return True, (list(val[0]), val[1]) if val and isinstance(val[0], list) else val
+    if isinstance(val, (list, dict, tuple)):
+        return True, copy.deepcopy(val)
     return True, val
 
 
 def set_cached_value_zyh(cache_key: tuple[Any, ...], value: Any) -> None:
     """写入有界 LRU 读缓存，超出容量时自动淘汰最久未用项。"""
-    if isinstance(value, list):
-        stored: Any = [dict(item) if isinstance(item, dict) else item for item in value]
-    elif isinstance(value, dict):
-        stored = dict(value)
-    elif isinstance(value, tuple) and value and isinstance(value[0], list):
-        stored = (list(value[0]), value[1])
-    else:
-        stored = value
+    stored: Any = copy.deepcopy(value) if isinstance(value, (list, dict, tuple)) else value
     _READ_CACHE[cache_key] = stored
     _READ_CACHE.move_to_end(cache_key)
     while len(_READ_CACHE) > _READ_CACHE_MAX:
@@ -796,3 +786,158 @@ def import_database_backup_json_zyh(
     except (ImportError, sqlite3.Error, OSError, ValueError, TypeError) as exc:
         LOGGER.warning("导入 JSON 备份失败，已自动回滚: %s", exc)
         return False, f"备份导入失败（已保持原数据不变）：{exc}"
+
+
+def batch_toggle_tasks_done_zyh(
+    tasks: list[dict[str, Any]],
+    completed: bool = True,
+    db_path: str = DEFAULT_DB_PATH,
+) -> int:
+    """批量打卡或取消完成多条日程任务，返回成功更新的任务条数。"""
+    updated = 0
+    for item in tasks or []:
+        tid = item.get("id")
+        if not isinstance(tid, int) or tid <= 0:
+            continue
+        if bool(item.get("completed")) == bool(completed):
+            continue
+        nid = item.get("node_id") if isinstance(item.get("node_id"), int) else None
+        if toggle_task_done_zyh(tid, completed, db_path=db_path, node_id=nid):
+            updated += 1
+    return updated
+
+
+def load_global_study_stats_zyh(db_path: str = DEFAULT_DB_PATH) -> dict[str, Any]:
+    """跨全部学科聚合掌握率、平均熟练度、已完成学时、错题总数与连续活跃学习天数（带 LRU 缓存）。"""
+    today_iso = date.today().isoformat()
+    ckey = ("global_stats", today_iso, get_db_cache_token_zyh(db_path))
+    hit, cached = get_cached_value_zyh(ckey)
+    if hit:
+        return cached
+
+    subjects, connected = load_subjects_zyh(db_path=db_path)
+    per_subject: list[dict[str, Any]] = []
+    active_dates: set[str] = set()
+    total_nodes = 0
+    total_mastered = 0
+    total_weak = 0
+    total_done_tasks = 0
+    total_tasks = 0
+    total_done_hours = 0.0
+    total_quizzes = 0
+    total_wrongs = 0
+
+    for subj in subjects:
+        s_nodes = load_nodes_zyh(subj, db_path=db_path)
+        s_tasks = load_tasks_zyh(subj, db_path=db_path)
+        s_quizzes = load_quiz_history_zyh(subject=subj, db_path=db_path)
+        s_due = load_due_reviews_zyh(subj, db_path=db_path) if connected else []
+
+        n_cnt = len(s_nodes)
+        m_cnt = sum(1 for n in s_nodes if n.get("status") == "mastered")
+        w_cnt = sum(1 for n in s_nodes if n.get("status") == "weak")
+        started_cnt = sum(1 for n in s_nodes if n.get("status") != "pending")
+        avg_ef = round(sum(float(n.get("ef", 2.5)) for n in s_nodes) / n_cnt, 2) if n_cnt else 2.5
+        avg_quiz = (
+            round(sum(float(q.get("score_rate", 0.0)) for q in s_quizzes) / len(s_quizzes) * 100, 1)
+            if s_quizzes
+            else 0.0
+        )
+        done_t = [t for t in s_tasks if t.get("completed")]
+        done_h = round(sum(float(t.get("allocated_hours", 0.0)) for t in done_t), 2)
+        wrong_cnt = sum(len(q.get("wrong_details") or []) for q in s_quizzes)
+
+        for n in s_nodes:
+            lr = str(n.get("last_reviewed_at") or "").strip()[:10]
+            if len(lr) == 10:
+                active_dates.add(lr)
+        for t in done_t:
+            pd_str = str(t.get("plan_date") or "").strip()[:10]
+            if len(pd_str) == 10:
+                active_dates.add(pd_str)
+        for q in s_quizzes:
+            cd_str = str(q.get("created_at") or "").strip()[:10]
+            if len(cd_str) == 10:
+                active_dates.add(cd_str)
+
+        per_subject.append(
+            {
+                "subject": subj,
+                "node_count": n_cnt,
+                "mastered_count": m_cnt,
+                "weak_count": w_cnt,
+                "due_count": len(s_due),
+                "mastery_pct": round(m_cnt / n_cnt * 100, 1) if n_cnt else 0.0,
+                "coverage_pct": round(started_cnt / n_cnt * 100, 1) if n_cnt else 0.0,
+                "avg_ef": avg_ef,
+                "avg_quiz_pct": avg_quiz,
+                "quiz_count": len(s_quizzes),
+                "wrong_count": wrong_cnt,
+                "done_tasks": len(done_t),
+                "total_tasks": len(s_tasks),
+                "done_hours": done_h,
+            }
+        )
+
+        total_nodes += n_cnt
+        total_mastered += m_cnt
+        total_weak += w_cnt
+        total_done_tasks += len(done_t)
+        total_tasks += len(s_tasks)
+        total_done_hours += done_h
+        total_quizzes += len(s_quizzes)
+        total_wrongs += wrong_cnt
+
+    # 计算截至今日或昨日的连续学习活跃天数
+    streak = 0
+    cursor = date.today()
+    if cursor.isoformat() not in active_dates and (cursor - timedelta(days=1)).isoformat() in active_dates:
+        cursor = cursor - timedelta(days=1)
+    while cursor.isoformat() in active_dates:
+        streak += 1
+        cursor -= timedelta(days=1)
+
+    summary = {
+        "db_connected": connected,
+        "subject_count": len(subjects),
+        "total_nodes": total_nodes,
+        "total_mastered": total_mastered,
+        "total_weak": total_weak,
+        "global_mastery_pct": round(total_mastered / total_nodes * 100, 1) if total_nodes else 0.0,
+        "total_done_tasks": total_done_tasks,
+        "total_tasks": total_tasks,
+        "total_done_hours": round(total_done_hours, 2),
+        "total_quizzes": total_quizzes,
+        "total_wrongs": total_wrongs,
+        "active_days": len(active_dates),
+        "streak_days": streak,
+        "per_subject": per_subject,
+    }
+    set_cached_value_zyh(ckey, summary)
+    return summary
+
+
+def get_database_overview_zyh(db_path: str = DEFAULT_DB_PATH) -> dict[str, Any]:
+    """统计本地 SQLite 数据库文件体积与四张核心业务表行数，用于系统状态自检面板。"""
+    overview: dict[str, Any] = {
+        "exists": os.path.exists(db_path),
+        "size_kb": 0.0,
+        "subjects": 0,
+        "resources": 0,
+        "knowledge_nodes": 0,
+        "daily_tasks": 0,
+        "quiz_records": 0,
+    }
+    if not overview["exists"]:
+        return overview
+    try:
+        overview["size_kb"] = round(os.path.getsize(db_path) / 1024.0, 1)
+        with closing(sqlite3.connect(db_path, timeout=5)) as conn:
+            for tbl in ("resources", "knowledge_nodes", "daily_tasks", "quiz_records"):
+                overview[tbl] = int(conn.execute(f"SELECT COUNT(*) FROM {tbl}").fetchone()[0])
+            overview["subjects"] = int(
+                conn.execute("SELECT COUNT(DISTINCT subject) FROM knowledge_nodes").fetchone()[0]
+            )
+    except (sqlite3.Error, OSError) as exc:
+        LOGGER.warning("统计数据库概览失败: %s", exc)
+    return overview

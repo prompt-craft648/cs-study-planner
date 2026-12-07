@@ -1,12 +1,14 @@
 # -*- coding: utf-8 -*-
 """
 多源资源库页面（赵殷昊维护）。
-性能优化版：搜索框表单回车直达、单张资源卡片独立 @st.fragment 局部刷新、
-状态下拉与笔记输入启用 on_change="ignore" 实现零重跑零闪烁丝滑录入。
+性能优化版：搜索框回车直达、热词快捷探索、难度/排序多维筛选（persist_state 跨页记忆）、
+原生 st.pagination 分页、单张资源卡片独立 @st.fragment 局部刷新与 on_change="ignore" 零卡顿笔记录入。
 所有自定义函数严格以 _zyh 结尾。
 """
 
 from datetime import date
+import math
+import os
 from typing import Any
 import streamlit as st
 
@@ -51,6 +53,45 @@ def sort_search_results_by_relevance_zyh(
     return sorted(items, key=relevance_key_zyh, reverse=True)
 
 
+def sort_resources_list_zyh(
+    items: list[dict[str, Any]], sort_mode: str, keyword: str = ""
+) -> list[dict[str, Any]]:
+    """按用户选定的排序模式（智能相关度 / 质量分最高 / 星标最多 / 难度升序）对资源列表排序。"""
+    if not items:
+        return []
+    if sort_mode == "质量分最高":
+        return sorted(
+            items,
+            key=lambda r: (float(r.get("quality_score", 0) or 0), int(r.get("stars", 0) or 0)),
+            reverse=True,
+        )
+    if sort_mode == "星标最多":
+        return sorted(
+            items,
+            key=lambda r: (int(r.get("stars", 0) or 0), float(r.get("quality_score", 0) or 0)),
+            reverse=True,
+        )
+    if sort_mode == "难度由浅入深":
+        diff_rank = {"beginner": 0, "intermediate": 1, "advanced": 2}
+        return sorted(
+            items,
+            key=lambda r: (
+                diff_rank.get(str(r.get("difficulty", "beginner")), 1),
+                -float(r.get("quality_score", 0) or 0),
+            ),
+        )
+    if keyword.strip():
+        return sort_search_results_by_relevance_zyh(items, keyword)
+    return list(items)
+
+
+def format_difficulty_filter_zyh(diff: str) -> str:
+    """将难度筛选下拉枚举映射为中文标签（支持全部选项）。"""
+    if diff == "全部":
+        return "全部难度"
+    return format_difficulty_cn_zyh(diff)
+
+
 @st.fragment
 def render_resource_card_fragment_zyh(
     subject: str, item: dict[str, Any], idx: int, db_connected: bool
@@ -75,8 +116,12 @@ def render_resource_card_fragment_zyh(
                 for t in (item.get("tags") or [])[:3]
             )
             diff_cn = format_difficulty_cn_zyh(str(item.get("difficulty", "beginner")))
+            status_key = f"res_status_{subject}_{res_key}_{idx}"
+            live_status = str(st.session_state.get(status_key, item.get("status", "todo")))
+            st_badge_color = {"done": "green", "learning": "blue"}.get(live_status, "gray")
             st.markdown(
                 f"{format_source_badge_md_zyh(item.get('source', ''))}"
+                f" :{st_badge_color}-badge[{format_resource_status_cn_zyh(live_status)}]"
                 f"{stars_badge} "
                 f":blue-badge[{diff_cn}] "
                 f":violet-badge[质量 {item.get('quality_score', 0)}]"
@@ -190,7 +235,7 @@ def open_import_resource_dialog_zyh(subject: str) -> None:
     """右侧抽屉弹窗：录入本地学习笔记或收藏网页并写入 SQLite 资源表。"""
     st.caption(f"导入后的资料将归属至当前学科《{subject}》，立即参与资源筛选与智能推荐。")
     with st.form(key=f"add_resource_form_{subject}"):
-        r_title = st.text_input("资源标题", placeholder="例如：操作系统实验一复习笔记")
+        r_title = st.text_input("资源标题（若上传了本地文件，可留空自动取文件名）", placeholder="例如：操作系统实验一复习笔记")
         r_url = st.text_input("资源链接（本地笔记可留空自动生成标识）", placeholder="https://github.com/...")
         c_src, c_diff = st.columns(2)
         r_source = c_src.selectbox(
@@ -209,20 +254,23 @@ def open_import_resource_dialog_zyh(subject: str) -> None:
         submitted_add = st.form_submit_button("保存到本地资源库", icon=":material/save:", type="primary", width="stretch")
 
     if submitted_add:
-        if not r_title.strip():
-            st.warning("请先填写资源标题。", icon=":material/warning:")
+        auto_title = r_title.strip()
+        if not auto_title and uploaded_md is not None:
+            auto_title = os.path.splitext(str(getattr(uploaded_md, "name", "")))[0].strip()
+        if not auto_title:
+            st.warning("请先填写资源标题（或上传一个带文件名的 .md / .txt 文件）。", icon=":material/warning:")
         else:
             file_text = ""
             if uploaded_md is not None:
                 try:
-                    file_text = uploaded_md.read().decode("utf-8", errors="ignore")[:800]
+                    file_text = uploaded_md.read().decode("utf-8", errors="ignore")[:1200]
                 except (OSError, UnicodeDecodeError):
                     file_text = ""
             final_desc = (r_desc.strip() + ("\n" + file_text if file_text else "")).strip()
-            final_url = r_url.strip() or f"local://notes/{subject}/{r_title.strip()}"
+            final_url = r_url.strip() or f"local://notes/{subject}/{auto_title}"
             tag_list = [t.strip() for t in r_tags.replace("，", ",").split(",") if t.strip()] or ["笔记"]
             new_item = {
-                "title": r_title.strip(),
+                "title": auto_title,
                 "url": final_url,
                 "source": r_source,
                 "subject": subject,
@@ -237,7 +285,7 @@ def open_import_resource_dialog_zyh(subject: str) -> None:
                 "updated_at": date.today().isoformat(),
             }
             if add_local_resource_zyh(new_item) > 0:
-                st.toast(f"已成功保存【{r_title.strip()}】到资源库！", icon=":material/check_circle:")
+                st.toast(f"已成功保存【{auto_title}】到资源库！", icon=":material/check_circle:")
                 st.rerun(scope="app")
             else:
                 st.error("保存失败，请检查输入格式或数据库连接。", icon=":material/error:")
@@ -247,7 +295,11 @@ def open_import_resource_dialog_zyh(subject: str) -> None:
 def render_resources_browser_fragment_zyh(
     subject: str, resources: list[dict[str, Any]], db_connected: bool
 ) -> None:
-    """局部刷新片段：聚合检索、三联筛选与双栏等高卡片网格，筛选切换零整页闪烁。"""
+    """局部刷新片段：聚合检索、热词快捷探索、五维筛选、原生分页与双栏等高卡片网格。"""
+    pending_kw = st.session_state.pop("pending_res_kw", None)
+    if isinstance(pending_kw, str):
+        st.session_state["res_kw_input"] = pending_kw
+
     with st.container(border=True):
         s_form_col, imp_btn_col = st.columns([4.8, 1.2], vertical_alignment="bottom")
         with s_form_col:
@@ -259,6 +311,7 @@ def render_resources_browser_fragment_zyh(
                         type="search",
                         placeholder="例如：PyTorch、FastAPI、Redis、数据结构、Linux...",
                         key="res_kw_input",
+                        persist_state="session",
                     )
                 with b_col:
                     trigger_live = st.form_submit_button(
@@ -276,12 +329,29 @@ def render_resources_browser_fragment_zyh(
             ):
                 open_import_resource_dialog_zyh(subject)
 
-        f0, f1, f2 = st.columns(3, gap="medium")
+        hot_topics = ["Python", "数据结构", "MySQL", "计算机网络", "操作系统", "算法"]
+        picked_hot = st.pills(
+            "热门技术快捷检索",
+            options=hot_topics,
+            selection_mode="single",
+            label_visibility="collapsed",
+            key="res_hot_topic_pills",
+        )
+        if picked_hot and picked_hot != st.session_state.get("_last_res_hot_pill"):
+            st.session_state["_last_res_hot_pill"] = picked_hot
+            st.session_state["pending_res_kw"] = picked_hot
+            st.session_state["res_scope_filter"] = "全部资源库"
+            st.rerun()
+        elif not picked_hot and st.session_state.get("_last_res_hot_pill"):
+            st.session_state["_last_res_hot_pill"] = None
+
+        f0, f1, f2, f3, f4 = st.columns(5, gap="small")
         with f0:
             scope_filter = st.selectbox(
                 "浏览范围",
                 options=["当前学科", "全部资源库"],
                 key="res_scope_filter",
+                persist_state="session",
             )
         with f1:
             source_filter = st.selectbox(
@@ -289,13 +359,30 @@ def render_resources_browser_fragment_zyh(
                 options=["全部", "github", "gitee", "curated", "local_note"],
                 format_func=format_source_cn_zyh,
                 key="res_src_filter",
+                persist_state="session",
             )
         with f2:
+            diff_filter = st.selectbox(
+                "难度筛选",
+                options=["全部", "beginner", "intermediate", "advanced"],
+                format_func=format_difficulty_filter_zyh,
+                key="res_diff_filter",
+                persist_state="session",
+            )
+        with f3:
             status_filter = st.selectbox(
                 "学习状态",
                 options=["全部", "todo", "learning", "done"],
                 format_func=format_resource_status_cn_zyh,
                 key="res_st_filter",
+                persist_state="session",
+            )
+        with f4:
+            sort_mode = st.selectbox(
+                "排序方式",
+                options=["智能相关度", "质量分最高", "星标最多", "难度由浅入深"],
+                key="res_sort_mode",
+                persist_state="session",
             )
         auto_attach = st.checkbox(
             f"联网搜索结果自动归入《{subject}》（默认关闭，避免无关仓库混入学科推荐；可在满意的卡片上单独点「归入」）",
@@ -350,6 +437,8 @@ def render_resources_browser_fragment_zyh(
     for r in active_items:
         if source_filter and source_filter != "全部" and r.get("source") != source_filter:
             continue
+        if diff_filter and diff_filter != "全部" and r.get("difficulty") != diff_filter:
+            continue
         if status_filter and status_filter != "全部" and r.get("status") != status_filter:
             continue
         if terms and not from_search_pack:
@@ -358,8 +447,7 @@ def render_resources_browser_fragment_zyh(
                 continue
         shown.append(r)
 
-    if kw_clean:
-        shown = sort_search_results_by_relevance_zyh(shown, kw_clean)
+    shown = sort_resources_list_zyh(shown, str(sort_mode or "智能相关度"), keyword=kw_clean)
 
     with st.container(horizontal=True, vertical_alignment="center"):
         mode_color = "green" if src_mode_tag == "live" else "blue"
@@ -368,7 +456,7 @@ def render_resources_browser_fragment_zyh(
             icon=":material/bolt:" if src_mode_tag == "live" else ":material/inventory_2:",
             color=mode_color,
         )
-        st.caption(f"{mode_msg} · 共匹配 **{len(shown)}** 条（按相关度与质量分排序）")
+        st.caption(f"{mode_msg} · 共匹配 **{len(shown)}** 条（排序：{sort_mode}）")
 
     if not shown:
         st.warning("当前筛选条件下暂无匹配资源，可切换「全部资源库」或清空筛选条件重试。", icon=":material/search_off:")
@@ -377,9 +465,23 @@ def render_resources_browser_fragment_zyh(
     if "readme_guides" not in st.session_state:
         st.session_state["readme_guides"] = {}
 
+    page_size = 8
+    total_pages = max(1, math.ceil(len(shown) / page_size))
+    page_num = 1
+    if total_pages > 1:
+        with st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"):
+            st.caption(f"第 1~{total_pages} 页 · 每页展示 {page_size} 条以保持极致流畅")
+            page_num = st.pagination(
+                total_pages,
+                default=1,
+                key=f"res_pagination_{subject}_{scope_filter}_{source_filter}_{diff_filter}_{status_filter}_{sort_mode}_{kw_clean}",
+            )
+    start_idx = (page_num - 1) * page_size
+    page_items = shown[start_idx : start_idx + page_size]
+
     with st.grid(2, gap="medium"):
-        for idx, item in enumerate(shown):
-            render_resource_card_fragment_zyh(subject, item, idx, db_connected)
+        for offset, item in enumerate(page_items):
+            render_resource_card_fragment_zyh(subject, item, start_idx + offset, db_connected)
 
 
 def render_resources_page_zyh(

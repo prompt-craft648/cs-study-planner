@@ -31,28 +31,36 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 from services.ai_helper import (
+    build_study_context_summary_zyh,
     explain_wrong_question_zyh,
+    fetch_readme_snippet_zyh,
     generate_learning_roadmap_zyh,
     generate_node_quiz_zyh,
     generate_readme_guide_zyh,
+    get_ai_provider_presets_zyh,
+    get_roadmap_presets_zyh,
     mask_secret_zyh,
     shuffle_quiz_options_zyh,
+    stream_ai_tutor_reply_zyh,
     test_ai_connection_zyh,
 )
 from services.data_bridge import (
     add_local_resource_zyh,
     apply_quiz_and_update_zyh,
     assign_resource_subject_zyh,
+    batch_toggle_tasks_done_zyh,
     delete_knowledge_node_zyh,
     delete_resource_zyh,
     delete_subject_zyh,
     ensure_backend_db_zyh,
     export_database_backup_json_zyh,
     generate_initial_plan_zyh,
+    get_database_overview_zyh,
     has_prereq_cycle_zyh,
     import_database_backup_json_zyh,
     load_due_reviews_zyh,
     load_global_due_reviews_zyh,
+    load_global_study_stats_zyh,
     load_nodes_zyh,
     load_quiz_history_zyh,
     load_recommended_resources_zyh,
@@ -68,19 +76,33 @@ from services.data_bridge import (
     trigger_dynamic_replan_zyh,
     upsert_knowledge_node_zyh,
 )
-from services.exporter import build_docx_report_bytes_zyh, build_ics_calendar_zyh, build_markdown_report_zyh
+from services.exporter import (
+    build_docx_report_bytes_zyh,
+    build_global_docx_report_bytes_zyh,
+    build_global_markdown_report_zyh,
+    build_ics_calendar_zyh,
+    build_markdown_report_zyh,
+    build_nodes_csv_bytes_zyh,
+    build_wrong_book_markdown_zyh,
+)
 from services.mock_provider import get_mock_sample_questions_zyh, get_node_question_bank_zyh
 from ui.dashboard import (
     build_dag_figure_zyh,
+    build_daily_workload_figure_zyh,
     build_mastery_figure_zyh,
     build_quiz_trend_figure_zyh,
     build_retention_figure_zyh,
+    build_subject_comparison_figure_zyh,
     extract_selected_dag_node_zyh,
 )
 from ui.export_view import check_backend_ready_zyh
 from ui.planner_view import calc_exam_budget_hint_zyh, calc_pomodoro_remaining_zyh
-from ui.quiz_view import extract_wrong_review_questions_zyh
-from ui.resources_view import sort_search_results_by_relevance_zyh
+from ui.quiz_view import build_flashcard_deck_zyh, extract_wrong_review_questions_zyh
+from ui.resources_view import (
+    format_difficulty_filter_zyh,
+    sort_resources_list_zyh,
+    sort_search_results_by_relevance_zyh,
+)
 from ui.styles import (
     format_datetime_cn_zyh,
     format_plan_reason_zyh,
@@ -103,7 +125,7 @@ def test_offline_and_timeout_stress_zyh(tmp_db: str) -> None:
     assert "abcdef" not in mask_secret_zyh("abcdef1234567890")
 
     bank = get_node_question_bank_zyh()
-    assert len(bank) == 21, f"专业题库应覆盖 21 个默认节点，实际 {len(bank)}"
+    assert len(bank) == 33, f"专业题库应覆盖 5 学科共 33 个核心节点，实际 {len(bank)}"
     answer_letters = set()
     for node_name, qs in bank.items():
         assert len(qs) == 3, f"{node_name} 题量应为 3"
@@ -111,6 +133,29 @@ def test_offline_and_timeout_stress_zyh(tmp_db: str) -> None:
             assert len(q["options"]) == 4 and q["answer"] in q["options"]
             answer_letters.add(q["answer"][0])
     assert answer_letters == {"A", "B", "C", "D"}, f"答案分布应覆盖 A/B/C/D，实际 {answer_letters}"
+
+    # 校验 Gitee 仓库 README 拉取支持
+    class _FakeResp_zyh:
+        """用于单测 Gitee README 拉取的轻量响应桩。"""
+
+        status_code = 200
+        text = "# Gitee Demo Repo\n高质量中文教程"
+
+    seen_urls: list[str] = []
+
+    def _fake_get_zyh(url: str, **kwargs: object) -> _FakeResp_zyh:
+        """记录被请求的 raw README 地址并返回模拟 200 内容。"""
+        del kwargs
+        seen_urls.append(url)
+        return _FakeResp_zyh()
+
+    with patch("requests.get", side_effect=_fake_get_zyh):
+        gitee_readme = fetch_readme_snippet_zyh("https://gitee.com/Hughie-Jau/cs-study-planner")
+        assert "Gitee Demo Repo" in gitee_readme
+        assert any("gitee.com/Hughie-Jau/cs-study-planner/raw/" in u for u in seen_urls)
+
+    assert len(get_roadmap_presets_zyh()) == 5
+    assert len(get_ai_provider_presets_zyh()) == 5
 
     with patch("requests.get", side_effect=requests.ConnectionError("模拟断网")), patch(
         "services.ai_helper.load_env_config_zyh",
@@ -139,6 +184,7 @@ def test_offline_and_timeout_stress_zyh(tmp_db: str) -> None:
 
         rm = generate_learning_roadmap_zyh("计算机网络", "掌握 TCP/IP")
         assert rm["ok"] is True and rm["mode"] == "offline" and len(rm["nodes"]) == 6
+        assert all(nd["name"] in bank for nd in rm["nodes"]), "计网专业模板节点应全部直连 33 节点专业题库"
 
         qz = generate_node_quiz_zyh("Python核心", "函数基础", "掌握形参与作用域", num_questions=3)
         assert qz["ok"] is True and qz["mode"] == "offline" and len(qz["questions"]) == 3
@@ -148,8 +194,18 @@ def test_offline_and_timeout_stress_zyh(tmp_db: str) -> None:
             assert shuffled["answer"] in shuffled["options"]
             assert [o[:2] for o in shuffled["options"]] == ["A.", "B.", "C.", "D."]
 
-        sample_custom = get_mock_sample_questions_zyh("TCP三次握手", subject="计算机网络")
+        sample_custom = get_mock_sample_questions_zyh("TCP可靠传输与拥塞控制", subject="计算机网络")
         assert len(sample_custom) == 3 and all("SM-2" not in q["question"] for q in sample_custom)
+
+        # 流式 AI 学习教练离线数据驱动测试
+        py_nodes = load_nodes_zyh("Python核心", db_path=tmp_db)
+        py_due = load_due_reviews_zyh("Python核心", db_path=tmp_db)
+        py_hist = load_quiz_history_zyh("Python核心", db_path=tmp_db)
+        ctx_str = build_study_context_summary_zyh("Python核心", py_nodes, py_due, py_hist)
+        assert "Python核心" in ctx_str
+        t_mode, t_stream = stream_ai_tutor_reply_zyh("今晚先复习什么", "Python核心", py_nodes, py_due, py_hist)
+        t_reply = "".join(t_stream)
+        assert t_mode == "offline" and "Python核心" in t_reply and len(t_reply) > 60
 
 
 def test_invalid_inputs_stress_zyh(tmp_db: str) -> None:
@@ -201,6 +257,18 @@ def test_invalid_inputs_stress_zyh(tmp_db: str) -> None:
         "Python",
     )
     assert ranked[0]["title"] == "Python-100-Days"
+    assert format_difficulty_filter_zyh("全部") == "全部难度"
+    assert format_difficulty_filter_zyh("beginner") == "入门"
+    sorted_by_stars = sort_resources_list_zyh(
+        [
+            {"title": "A", "quality_score": 95, "stars": 10, "difficulty": "advanced"},
+            {"title": "B", "quality_score": 80, "stars": 500, "difficulty": "beginner"},
+        ],
+        "星标最多",
+    )
+    assert sorted_by_stars[0]["title"] == "B"
+    sorted_by_diff = sort_resources_list_zyh(sorted_by_stars, "难度由浅入深")
+    assert sorted_by_diff[0]["difficulty"] == "beginner"
 
 
 def test_cold_start_full_loop_zyh(tmp_db: str) -> None:
@@ -424,6 +492,30 @@ def test_cold_start_full_loop_zyh(tmp_db: str) -> None:
     assert tight_replan["ok"] is True
     assert any("考试截止日预警" in a for a in tight_replan.get("adjustments") or [])
 
+    # 全面升级项校验：批量打卡、全科聚合统计、数据库体检、双新图、闪卡优先级、CSV/错题本/全科总报告
+    pending_py_tasks = [t for t in load_tasks_zyh("Python核心", db_path=tmp_db) if not t.get("completed")][:2]
+    if pending_py_tasks:
+        assert batch_toggle_tasks_done_zyh(pending_py_tasks, completed=True, db_path=tmp_db) == len(pending_py_tasks)
+    g_stats = load_global_study_stats_zyh(db_path=tmp_db)
+    assert g_stats["subject_count"] >= 3 and g_stats["total_nodes"] >= 21 and len(g_stats["per_subject"]) >= 3
+    db_ov = get_database_overview_zyh(db_path=tmp_db)
+    assert db_ov["exists"] is True and db_ov["resources"] >= 30 and db_ov["knowledge_nodes"] >= 21
+    cmp_opt = build_subject_comparison_figure_zyh(g_stats)
+    assert len(cmp_opt["series"]) == 3
+    wl_opt = build_daily_workload_figure_zyh(load_tasks_zyh("Python核心", db_path=tmp_db), daily_hours=2.0)
+    assert len(wl_opt["series"]) == 2
+    fc_deck = build_flashcard_deck_zyh("Python核心", py_nodes, due_nodes=due)
+    assert len(fc_deck) == len(py_nodes) and (fc_deck[0]["is_due"] or fc_deck[0]["status"] == "weak")
+    csv_bytes = build_nodes_csv_bytes_zyh("Python核心", py_nodes)
+    assert csv_bytes.startswith(b"\xef\xbb\xbf") and "Python核心" in csv_bytes.decode("utf-8-sig")
+    wb_md = build_wrong_book_markdown_zyh("Python核心", py_hist)
+    assert "考前错题精编本" in wb_md
+    g_md = build_global_markdown_report_zyh(g_stats, global_due=global_due)
+    assert "全学科综合学情总报告" in g_md
+    g_docx = build_global_docx_report_bytes_zyh(g_stats, global_due=global_due)
+    parsed_gdoc = Document(io.BytesIO(g_docx))
+    assert len(parsed_gdoc.tables) == 1 and len(parsed_gdoc.paragraphs) >= 4
+
     # 一键重置演示库校验
     assert reset_demo_database_zyh(tmp_db) is True
     reset_subjs, reset_conn = load_subjects_zyh(tmp_db)
@@ -477,7 +569,7 @@ def main_zyh() -> None:
     print(
         f"阶段五全量压测与红线巡检全部通过！\n"
         f"- 函数命名与注释全检：赵殷昊 {zyh_cnt} 个 (_zyh) + 李政 {lz_cnt} 个 (_lz)，共 {zyh_cnt + lz_cnt} 个，0 违规，0 硬编码密钥\n"
-        f"- 压测覆盖：断网缓存降级、21节点专业题库/洗牌/密钥脱敏、曲线今日对齐、CRUD删除与归类、考试倒排、一键重置演示库、Word/MD 导出"
+        f"- 压测覆盖：断网缓存降级、33节点99题专业题库/洗牌/密钥脱敏、Gitee README、流式AI教练、闪卡优先级、全科统计与双新图、CRUD/批量打卡、CSV/错题本/Word/MD/.ics/全科报告导出"
     )
 
 

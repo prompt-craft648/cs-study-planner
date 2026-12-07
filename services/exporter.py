@@ -1,10 +1,12 @@
 # -*- coding: utf-8 -*-
 """
 个人学习规划与错题复习报告导出服务（赵殷昊维护）。
-支持生成结构化 Markdown 文本与黑白正式风格 Word (.docx) 文档字节流。
+支持生成单学科/全学科汇总 Markdown 报告、黑白正式风格 Word (.docx) 报告、
+UTF-8-BOM CSV 知识点参数明细表、专属错题精编本与 RFC 5545 标准日历 (.ics)。
 所有自定义函数严格以 _zyh 结尾。
 """
 
+import csv
 from datetime import date, datetime, timedelta
 import hashlib
 import io
@@ -385,3 +387,184 @@ def build_ics_calendar_zyh(subject: str, tasks: list[dict[str, Any]]) -> bytes:
 
     lines.append("END:VCALENDAR")
     return ("\r\n".join(lines) + "\r\n").encode("utf-8")
+
+
+def build_nodes_csv_bytes_zyh(subject: str, nodes: list[dict[str, Any]]) -> bytes:
+    """将知识点图谱与 SM-2 复习参数导出为带 UTF-8 BOM 的 CSV 字节流，确保 Excel 直接打开零乱码。"""
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(
+        ["学科", "知识点", "前置依赖", "掌握状态", "难度(1-5)", "预估学时(h)", "熟练度EF", "复习间隔(天)", "上次正确率(%)", "上次复习日", "下次复习日"]
+    )
+    for n in nodes or []:
+        prereq = " / ".join(n.get("prerequisites") or []) or "无"
+        last_pct = int(round(float(n.get("last_score", 0.0)) * 100)) if n.get("last_reviewed_at") else 0
+        writer.writerow(
+            [
+                subject,
+                str(n.get("name", "")),
+                prereq,
+                format_status_cn_zyh(str(n.get("status", "pending"))),
+                int(n.get("difficulty", 1) or 1),
+                float(n.get("estimated_hours", 1.0) or 1.0),
+                round(float(n.get("ef", 2.5) or 2.5), 2),
+                int(n.get("interval_days", 1) or 1),
+                last_pct,
+                str(n.get("last_reviewed_at") or "-"),
+                str(n.get("next_review_date") or "-"),
+            ]
+        )
+    return buf.getvalue().encode("utf-8-sig")
+
+
+def build_wrong_book_markdown_zyh(subject: str, quiz_history: list[dict[str, Any]]) -> str:
+    """按知识点聚合去重全部历史错题，生成适合考前速览与打印的 Markdown 错题精编本。"""
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    seen: set[tuple[str, str]] = set()
+    for rec in quiz_history or []:
+        n_name = str(rec.get("node_name", "未分类节点")).strip() or "未分类节点"
+        for w in rec.get("wrong_details") or []:
+            stem = str(w.get("question", "")).strip()
+            if not stem or (n_name, stem) in seen:
+                continue
+            seen.add((n_name, stem))
+            grouped.setdefault(n_name, []).append(w)
+
+    total_w = sum(len(v) for v in grouped.values())
+    lines = [
+        f"# 《{subject}》考前错题精编本",
+        "",
+        f"- 导出日期：{date.today().isoformat()}",
+        f"- 覆盖知识点：{len(grouped)} 个 ｜ 去重错题总计：{total_w} 道",
+        "",
+    ]
+    if not grouped:
+        lines.append("> 当前学科暂无历史错题记录，继续保持！")
+        return "\n".join(lines)
+
+    for node_name, items in grouped.items():
+        lines.append(f"## {node_name}（{len(items)} 题）")
+        lines.append("")
+        for idx, w in enumerate(items, start=1):
+            user_ans = w.get("your_answer") or w.get("answer") or "未记录"
+            lines.append(f"**{idx}. {w.get('question', '')}**")
+            for opt in w.get("options") or []:
+                lines.append(f"- {opt}")
+            lines.append(f"- 历史误选：`{user_ans}`")
+            lines.append(f"- 正确答案：**`{w.get('correct_answer', '')}`**")
+            if w.get("explanation"):
+                lines.append(f"- 核心解析：{w.get('explanation', '')}")
+            lines.append("")
+    return "\n".join(lines)
+
+
+def build_global_markdown_report_zyh(
+    global_stats: dict[str, Any],
+    global_due: list[dict[str, Any]] | None = None,
+) -> str:
+    """生成跨全部学科的综合学情汇总 Markdown 报告。"""
+    due_list = global_due or []
+    per_subj = global_stats.get("per_subject") or []
+    lines = [
+        "# CS-Planner · 全学科综合学情总报告",
+        "",
+        f"- 导出日期：{date.today().isoformat()}",
+        f"- 在学学科：{global_stats.get('subject_count', 0)} 门 ｜ 总知识点：{global_stats.get('total_nodes', 0)} 个（已掌握 {global_stats.get('total_mastered', 0)} 个，综合掌握率 {global_stats.get('global_mastery_pct', 0)}%）",
+        f"- 累计打卡任务：{global_stats.get('total_done_tasks', 0)}/{global_stats.get('total_tasks', 0)} 项（累计投入 {global_stats.get('total_done_hours', 0)}h） ｜ 累计自测：{global_stats.get('total_quizzes', 0)} 次 ｜ 活跃天数：{global_stats.get('active_days', 0)} 天",
+        "",
+        "## 一、各学科学习进度横向对比",
+        "",
+        "| 学科 | 知识点数 | 已掌握 | 薄弱项 | 待复习 | 掌握率 | 平均熟练度 EF | 平均正确率 | 累计学时 |",
+        "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
+    ]
+    for row in per_subj:
+        lines.append(
+            f"| {row['subject']} | {row['node_count']} | {row['mastered_count']} | {row['weak_count']} | "
+            f"{row['due_count']} | {row['mastery_pct']}% | {row['avg_ef']:.2f} | {row['avg_quiz_pct']}% | {row['done_hours']}h |"
+        )
+
+    lines.extend(["", f"## 二、全站高危遗忘预警清单（共 {len(due_list)} 项）", ""])
+    if due_list:
+        for item in due_list[:15]:
+            lines.append(
+                f"- **[{item.get('subject', '')}] {item.get('name', '')}**：当前记忆保留率 `{item.get('current_retention', 0)}%`，"
+                f"状态 `{format_status_cn_zyh(str(item.get('status', '')))}`，下次复习日 `{item.get('next_review_date') or '-'}`"
+            )
+    else:
+        lines.append("- 全站当前暂无跌破 70% 记忆警戒线或逾期的知识点。")
+    return "\n".join(lines)
+
+
+def build_global_docx_report_bytes_zyh(
+    global_stats: dict[str, Any],
+    global_due: list[dict[str, Any]] | None = None,
+) -> bytes:
+    """使用 python-docx 生成简洁黑白正式风格的全学科综合学情总报告字节流。"""
+    from docx import Document
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.oxml.ns import qn
+    from docx.shared import Pt
+
+    due_list = global_due or []
+    per_subj = global_stats.get("per_subject") or []
+    doc = Document()
+    normal_style = doc.styles["Normal"]
+    normal_style.font.name = "Times New Roman"
+    normal_style.font.size = Pt(10.5)
+    normal_style._element.rPr.rFonts.set(qn("w:eastAsia"), "宋体")
+
+    title_p = doc.add_paragraph()
+    title_p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    style_run_zyh(title_p.add_run("CS-Planner 全学科综合学情与复习总报告"), font_name="黑体", size_pt=16, bold=True)
+
+    sub_p = doc.add_paragraph()
+    sub_p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    style_run_zyh(
+        sub_p.add_run(
+            f"生成日期：{date.today().isoformat()}  |  在学 {global_stats.get('subject_count', 0)} 门学科  |  "
+            f"综合掌握率 {global_stats.get('global_mastery_pct', 0)}%  |  累计投入 {global_stats.get('total_done_hours', 0)}h"
+        ),
+        font_name="宋体",
+        size_pt=9.5,
+    )
+
+    add_heading_zyh(doc, "一、全站各学科学习进度对比表")
+    if per_subj:
+        tbl = doc.add_table(rows=1, cols=7)
+        tbl.style = "Table Grid"
+        headers = ["学科", "掌握/总节点", "掌握率", "薄弱/待复习", "平均EF", "平均正确率", "累计学时"]
+        for cell, h in zip(tbl.rows[0].cells, headers):
+            style_run_zyh(cell.paragraphs[0].add_run(h), font_name="黑体", size_pt=9.5, bold=True)
+        for row in per_subj:
+            cells = tbl.add_row().cells
+            vals = [
+                str(row["subject"]),
+                f"{row['mastered_count']}/{row['node_count']}",
+                f"{row['mastery_pct']}%",
+                f"{row['weak_count']}/{row['due_count']}",
+                f"{row['avg_ef']:.2f}",
+                f"{row['avg_quiz_pct']}%",
+                f"{row['done_hours']}h",
+            ]
+            for cell, v in zip(cells, vals):
+                style_run_zyh(cell.paragraphs[0].add_run(v), size_pt=9.5)
+
+    add_heading_zyh(doc, f"二、跨学科高危遗忘预警清单（共 {len(due_list)} 项）")
+    if due_list:
+        for item in due_list[:15]:
+            p = doc.add_paragraph()
+            p.paragraph_format.space_after = Pt(3)
+            style_run_zyh(
+                p.add_run(
+                    f"• [{item.get('subject', '')}] {item.get('name', '')}：当前记忆保留率 {item.get('current_retention', 0)}%，"
+                    f"状态「{format_status_cn_zyh(str(item.get('status', '')))}」，下次复习日 {item.get('next_review_date') or '-'}"
+                ),
+                size_pt=10,
+            )
+    else:
+        p = doc.add_paragraph()
+        style_run_zyh(p.add_run("当前全站无高危遗忘或逾期复习知识点。"), size_pt=10)
+
+    buf = io.BytesIO()
+    doc.save(buf)
+    return buf.getvalue()

@@ -24,9 +24,12 @@ from ui.resources_view import render_resources_page_zyh
 from ui.styles import (
     DEFAULT_THEME_PRESET,
     format_theme_preset_label_zyh,
+    format_theme_short_label_zyh,
     get_theme_preset_names_zyh,
     inject_custom_css_zyh,
     render_sidebar_brand_zyh,
+    render_sidebar_footer_zyh,
+    render_sidebar_section_label_zyh,
 )
 
 NAV_PAGES = [
@@ -74,13 +77,15 @@ def format_nav_label_zyh(page_key: str) -> str:
 
 
 def render_sidebar_zyh(subjects: list[str], db_connected: bool) -> tuple[str, str]:
-    """渲染侧边栏学科切换、迷你掌握进度条、功能导航与简洁状态栏。"""
+    """渲染侧边栏品牌、学科切换、迷你进度条、胶囊导航、一键色调切换与极简状态底栏。"""
     with st.sidebar:
         render_sidebar_brand_zyh()
 
+        render_sidebar_section_label_zyh("当前学习学科")
         subject = st.selectbox(
             "当前学习学科",
             subjects,
+            label_visibility="collapsed",
             key="sidebar_subject",
         )
 
@@ -91,36 +96,33 @@ def render_sidebar_zyh(subjects: list[str], db_connected: bool) -> tuple[str, st
         pct = mastered_n / total_n if total_n else 0.0
         st.progress(pct, text=f"已掌握 {mastered_n}/{total_n} 个知识点（{int(pct * 100)}%）")
 
-        st.divider()
+        render_sidebar_section_label_zyh("工作台导航")
         page = st.radio(
             "功能模块",
             NAV_PAGES,
             format_func=format_nav_label_zyh,
+            label_visibility="collapsed",
             key="sidebar_page",
         )
 
-        st.divider()
+        render_sidebar_section_label_zyh("护眼色调")
         if "ui_theme_preset" not in st.session_state:
             st.session_state["ui_theme_preset"] = DEFAULT_THEME_PRESET
-        st.selectbox(
+        chosen_theme = st.segmented_control(
             "界面色调",
-            get_theme_preset_names_zyh(),
-            format_func=format_theme_preset_label_zyh,
+            options=get_theme_preset_names_zyh(),
+            format_func=format_theme_short_label_zyh,
+            required=True,
+            wrap=False,
+            width="stretch",
+            label_visibility="collapsed",
             key="ui_theme_preset",
         )
+        st.caption(f"当前：{format_theme_preset_label_zyh(str(chosen_theme or DEFAULT_THEME_PRESET))}")
 
-        st.space("small")
         backend_map = check_backend_ready_zyh()
         all_ready = db_connected and all(backend_map.values())
-        with st.container(border=True):
-            if all_ready:
-                st.badge("本地数据已就绪", icon=":material/check_circle:", color="green")
-            elif db_connected:
-                st.badge("数据库已连接", icon=":material/database:", color="blue")
-            else:
-                st.badge("离线演示模式", icon=":material/cloud_off:", color="orange")
-            st.caption("遗忘曲线 · 拓扑排程 · AI 助学")
-            st.caption("v1.0 · 赵殷昊 / 李政")
+        render_sidebar_footer_zyh(all_ready=all_ready, db_connected=db_connected)
     return subject, page
 
 

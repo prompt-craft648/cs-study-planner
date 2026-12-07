@@ -60,6 +60,71 @@ def build_cached_docx_zyh(payload_json: str) -> bytes:
 
 
 @st.fragment
+def render_report_export_fragment_zyh(
+    subject: str,
+    nodes: list[dict[str, Any]],
+    tasks: list[dict[str, Any]],
+    quiz_history: list[dict[str, Any]],
+    due_nodes: list[dict[str, Any]],
+) -> None:
+    """局部刷新片段：报告导出与在线预览独立局部刷新，展开预览不牵连备份/重置/AI 卡片。"""
+    with st.container(border=True):
+        st.markdown("##### :material/description: 学习规划与错题复习报告")
+        st.caption(f"当前导出学科：**{subject}**（含复习预警、SM-2 参数表、学习日程与错题本）")
+        md_text = build_markdown_report_zyh(subject, nodes, tasks, quiz_history, due_nodes=due_nodes)
+        b_md, b_docx, b_ics = st.columns(3, gap="small")
+        with b_md:
+            st.download_button(
+                label="导出 Markdown",
+                icon=":material/code:",
+                data=lambda: md_text.encode("utf-8"),
+                file_name=f"{subject}_学习规划与复习报告.md",
+                mime="text/markdown",
+                on_click="ignore",
+                width="stretch",
+            )
+        with b_docx:
+            payload_json = json.dumps(
+                {
+                    "subject": subject,
+                    "nodes": nodes,
+                    "tasks": tasks,
+                    "quiz_history": quiz_history,
+                    "due_nodes": due_nodes,
+                },
+                ensure_ascii=False,
+                sort_keys=True,
+                default=str,
+            )
+            # 延迟生成 Word 文档：仅在用户点击下载瞬间才构建 .docx，页面打开零开销
+            st.download_button(
+                label="导出 Word 报告",
+                icon=":material/article:",
+                data=lambda snap=payload_json: build_cached_docx_zyh(snap),
+                file_name=f"{subject}_学习规划与复习报告.docx",
+                mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                on_click="ignore",
+                width="stretch",
+                type="primary",
+            )
+        with b_ics:
+            st.download_button(
+                label="导出日历 (.ics)",
+                icon=":material/event:",
+                data=lambda: build_ics_calendar_zyh(subject, tasks),
+                file_name=f"{subject}_学习规划日程.ics",
+                mime="text/calendar",
+                on_click="ignore",
+                width="stretch",
+            )
+
+        preview_exp = st.expander("在线预览报告正文", icon=":material/visibility:", on_change="rerun")
+        if preview_exp.open:
+            with preview_exp:
+                st.markdown(md_text)
+
+
+@st.fragment
 def render_backup_restore_fragment_zyh() -> None:
     """局部刷新片段：全量 JSON 学习数据备份下载与上传恢复，不牵连右侧 AI 配置。"""
     with st.container(border=True):
@@ -196,61 +261,7 @@ def render_export_settings_page_zyh(
 
     col_l, col_r = st.columns(2, gap="medium")
     with col_l:
-        with st.container(border=True):
-            st.markdown("##### :material/description: 学习规划与错题复习报告")
-            st.caption(f"当前导出学科：**{subject}**（含复习预警、SM-2 参数表、学习日程与错题本）")
-            md_text = build_markdown_report_zyh(subject, nodes, tasks, quiz_history, due_nodes=due_nodes)
-            b_md, b_docx, b_ics = st.columns(3, gap="small")
-            with b_md:
-                st.download_button(
-                    label="导出 Markdown",
-                    icon=":material/code:",
-                    data=lambda: md_text.encode("utf-8"),
-                    file_name=f"{subject}_学习规划与复习报告.md",
-                    mime="text/markdown",
-                    on_click="ignore",
-                    width="stretch",
-                )
-            with b_docx:
-                payload_json = json.dumps(
-                    {
-                        "subject": subject,
-                        "nodes": nodes,
-                        "tasks": tasks,
-                        "quiz_history": quiz_history,
-                        "due_nodes": due_nodes,
-                    },
-                    ensure_ascii=False,
-                    sort_keys=True,
-                    default=str,
-                )
-                # 延迟生成 Word 文档：仅在用户点击下载瞬间才构建 .docx，页面打开零开销
-                st.download_button(
-                    label="导出 Word 报告",
-                    icon=":material/article:",
-                    data=lambda snap=payload_json: build_cached_docx_zyh(snap),
-                    file_name=f"{subject}_学习规划与复习报告.docx",
-                    mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                    on_click="ignore",
-                    width="stretch",
-                    type="primary",
-                )
-            with b_ics:
-                st.download_button(
-                    label="导出日历 (.ics)",
-                    icon=":material/event:",
-                    data=lambda: build_ics_calendar_zyh(subject, tasks),
-                    file_name=f"{subject}_学习规划日程.ics",
-                    mime="text/calendar",
-                    on_click="ignore",
-                    width="stretch",
-                )
-
-            preview_exp = st.expander("在线预览报告正文", icon=":material/visibility:", on_change="rerun")
-            if preview_exp.open:
-                with preview_exp:
-                    st.markdown(md_text)
-
+        render_report_export_fragment_zyh(subject, nodes, tasks, quiz_history, due_nodes)
         render_backup_restore_fragment_zyh()
         render_reset_db_fragment_zyh()
 

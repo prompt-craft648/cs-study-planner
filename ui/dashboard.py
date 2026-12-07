@@ -87,16 +87,31 @@ def build_retention_figure_zyh(nodes: list[dict[str, Any]]) -> dict[str, Any]:
             series_cfg: dict[str, Any] = {
                 "name": col_name,
                 "type": "line",
-                "smooth": True,
-                "symbolSize": 6,
+                "smooth": 0.35,
+                "showSymbol": False,
+                "symbol": "circle",
+                "symbolSize": 7,
                 "encode": {"x": "day", "y": col_name},
                 "lineStyle": {
-                    "width": 2.4,
+                    "width": 2.6,
                     "color": color,
                     "type": "dashed" if status == "weak" else "solid",
                 },
-                "itemStyle": {"color": color},
-                "areaStyle": {"opacity": 0.07},
+                "itemStyle": {"color": color, "borderColor": "#FFFFFF", "borderWidth": 2},
+                "emphasis": {"focus": "series", "scale": 1.3},
+                "areaStyle": {
+                    "color": {
+                        "type": "linear",
+                        "x": 0,
+                        "y": 0,
+                        "x2": 0,
+                        "y2": 1,
+                        "colorStops": [
+                            {"offset": 0, "color": f"{color}26"},
+                            {"offset": 1, "color": f"{color}02"},
+                        ],
+                    }
+                },
             }
             if idx == 0:
                 series_cfg["markLine"] = {
@@ -104,11 +119,18 @@ def build_retention_figure_zyh(nodes: list[dict[str, Any]]) -> dict[str, Any]:
                     "symbol": "none",
                     "lineStyle": {"color": pal["weak"], "type": "dashed", "width": 1.4},
                     "label": {
-                        "formatter": f"{RETENTION_ALERT_THRESHOLD}% 警戒线",
+                        "formatter": f"{RETENTION_ALERT_THRESHOLD}% 复习警戒线",
                         "position": "insideEndTop",
                         "color": pal["weak"],
+                        "fontWeight": 600,
+                        "fontSize": 11,
                     },
                     "data": [{"yAxis": RETENTION_ALERT_THRESHOLD}],
+                }
+                series_cfg["markArea"] = {
+                    "silent": True,
+                    "itemStyle": {"color": "rgba(220, 38, 38, 0.035)"},
+                    "data": [[{"yAxis": 0}, {"yAxis": RETENTION_ALERT_THRESHOLD}]],
                 }
             series.append(series_cfg)
         except (TypeError, ValueError):
@@ -117,23 +139,37 @@ def build_retention_figure_zyh(nodes: list[dict[str, Any]]) -> dict[str, Any]:
     df = pd.DataFrame(table_data)
     return {
         "backgroundColor": "transparent",
-        "tooltip": {"trigger": "axis"},
-        "legend": {"bottom": 0, "type": "scroll", "textStyle": {"color": pal["muted"]}},
-        "grid": {"left": 46, "right": 24, "top": 24, "bottom": 46},
+        "tooltip": {
+            "trigger": "axis",
+            "backgroundColor": "rgba(255, 255, 255, 0.96)",
+            "borderColor": "#E2E8F0",
+            "borderWidth": 1,
+            "textStyle": {"color": pal["text"], "fontSize": 12},
+        },
+        "legend": {
+            "bottom": 0,
+            "type": "scroll",
+            "icon": "roundRect",
+            "itemWidth": 12,
+            "itemHeight": 6,
+            "textStyle": {"color": pal["muted"], "fontSize": 12},
+        },
+        "grid": {"left": 46, "right": 20, "top": 24, "bottom": 44},
         "dataset": {"source": df},
         "xAxis": {
             "type": "category",
             "boundaryGap": False,
             "axisLine": {"lineStyle": {"color": pal["axis"]}},
-            "axisLabel": {"color": pal["muted"]},
+            "axisTick": {"show": False},
+            "axisLabel": {"color": pal["muted"], "fontSize": 11},
         },
         "yAxis": {
             "type": "value",
             "min": 0,
             "max": 100,
             "name": "保留率(%)",
-            "nameTextStyle": {"color": pal["muted"]},
-            "axisLabel": {"color": pal["muted"]},
+            "nameTextStyle": {"color": pal["muted"], "fontSize": 11},
+            "axisLabel": {"color": pal["muted"], "fontSize": 11},
             "splitLine": {"lineStyle": {"color": pal["grid"], "type": "dashed"}},
         },
         "series": series,
@@ -141,7 +177,7 @@ def build_retention_figure_zyh(nodes: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def build_mastery_figure_zyh(nodes: list[dict[str, Any]]) -> dict[str, Any]:
-    """构建双模自适应且防边缘裁切的知识点掌握状态环形分布图（Apache ECharts）。"""
+    """构建带中心掌握率读数与圆角分段的知识点掌握状态环形图（Apache ECharts）。"""
     pal = get_chart_palette_zyh()
     order = [
         ("mastered", "已掌握", pal["mastered"]),
@@ -154,6 +190,10 @@ def build_mastery_figure_zyh(nodes: list[dict[str, Any]]) -> dict[str, Any]:
         st_key = n.get("status", "pending")
         counts[st_key] = counts.get(st_key, 0) + 1
 
+    total = len(nodes)
+    mastered = counts["mastered"]
+    pct = int(round(mastered / total * 100)) if total else 0
+
     pie_data = [
         {"name": label, "value": counts[key], "itemStyle": {"color": color}}
         for key, label, color in order
@@ -164,23 +204,47 @@ def build_mastery_figure_zyh(nodes: list[dict[str, Any]]) -> dict[str, Any]:
 
     return {
         "backgroundColor": "transparent",
-        "tooltip": {"trigger": "item", "formatter": "{b}: {c} 个 ({d}%)"},
-        "legend": {"bottom": 0, "icon": "circle", "textStyle": {"color": pal["muted"], "fontSize": 12}},
+        "title": {
+            "text": f"{pct}%",
+            "subtext": f"已掌握 {mastered}/{total}",
+            "left": "center",
+            "top": "36%",
+            "itemGap": 4,
+            "textStyle": {"fontSize": 24, "fontWeight": 800, "color": pal["text"]},
+            "subtextStyle": {"fontSize": 12, "color": pal["muted"]},
+        },
+        "tooltip": {
+            "trigger": "item",
+            "formatter": "{b}: {c} 个 ({d}%)",
+            "backgroundColor": "rgba(255, 255, 255, 0.96)",
+            "borderColor": "#E2E8F0",
+            "borderWidth": 1,
+            "textStyle": {"color": pal["text"], "fontSize": 12},
+        },
+        "legend": {
+            "bottom": 0,
+            "icon": "circle",
+            "itemWidth": 9,
+            "itemHeight": 9,
+            "textStyle": {"color": pal["muted"], "fontSize": 12},
+        },
         "series": [
             {
                 "name": "掌握状态",
                 "type": "pie",
-                "radius": ["40%", "60%"],
-                "center": ["50%", "43%"],
+                "radius": ["52%", "70%"],
+                "center": ["50%", "44%"],
+                "padAngle": 3,
                 "avoidLabelOverlap": True,
-                "itemStyle": {"borderRadius": 6, "borderColor": pal["pie_border"], "borderWidth": 3},
+                "itemStyle": {"borderRadius": 8, "borderColor": pal["pie_border"], "borderWidth": 2},
                 "label": {
                     "show": True,
                     "formatter": "{b}\n{c}个",
                     "color": pal["text"],
-                    "fontSize": 12,
+                    "fontSize": 11,
                 },
-                "labelLine": {"length": 8, "length2": 8},
+                "labelLine": {"length": 8, "length2": 8, "smooth": True},
+                "emphasis": {"scale": True, "scaleSize": 5},
                 "data": pie_data,
             }
         ],
@@ -241,11 +305,14 @@ def build_dag_figure_zyh(nodes: list[dict[str, Any]]) -> dict[str, Any]:
                     "x": depth * x_step,
                     "y": y_pos,
                     "symbol": "roundRect",
-                    "symbolSize": [max(88, min(132, len(name) * 15 + 24)), 40],
+                    "symbolSize": [max(92, min(138, len(name) * 15 + 26)), 42],
                     "itemStyle": {
                         "color": bg,
                         "borderColor": border,
                         "borderWidth": 2,
+                        "shadowBlur": 10,
+                        "shadowOffsetY": 3,
+                        "shadowColor": "rgba(15, 23, 42, 0.08)",
                     },
                     "label": {
                         "show": True,
@@ -262,22 +329,37 @@ def build_dag_figure_zyh(nodes: list[dict[str, Any]]) -> dict[str, Any]:
                         {
                             "source": pre,
                             "target": name,
-                            "lineStyle": {"color": pal["edge"], "width": 2, "curveness": 0.08},
+                            "lineStyle": {"color": pal["edge"], "width": 2, "curveness": 0.12},
                         }
                     )
 
     return {
         "backgroundColor": "transparent",
-        "tooltip": {"trigger": "item"},
+        "tooltip": {
+            "trigger": "item",
+            "backgroundColor": "rgba(255, 255, 255, 0.96)",
+            "borderColor": "#E2E8F0",
+            "borderWidth": 1,
+            "textStyle": {"color": pal["text"], "fontSize": 12},
+        },
         "series": [
             {
                 "type": "graph",
                 "layout": "none",
                 "roam": True,
+                "selectedMode": "single",
                 "edgeSymbol": ["none", "arrow"],
                 "edgeSymbolSize": [4, 10],
                 "data": graph_nodes,
                 "links": graph_links,
+                "select": {
+                    "itemStyle": {
+                        "borderColor": pal["primary"],
+                        "borderWidth": 3,
+                        "shadowBlur": 16,
+                        "shadowColor": f"{pal['primary']}44",
+                    }
+                },
                 "emphasis": {
                     "focus": "adjacency",
                     "lineStyle": {"color": pal["primary"], "width": 3},
@@ -285,6 +367,37 @@ def build_dag_figure_zyh(nodes: list[dict[str, Any]]) -> dict[str, Any]:
             }
         ],
     }
+
+
+def extract_selected_dag_node_zyh(
+    event: Any, dag_opt: dict[str, Any], nodes: list[dict[str, Any]]
+) -> dict[str, Any] | None:
+    """解析 ECharts DAG 点击选中事件，返回被点中节点的完整字典。"""
+    if event is None:
+        return None
+    sel = getattr(event, "selection", None)
+    if sel is None:
+        return None
+    groups = sel.get("selected") if isinstance(sel, dict) else getattr(sel, "selected", None)
+    if not groups:
+        return None
+    graph_data = ((dag_opt.get("series") or [{}])[0]).get("data") or []
+    by_name = {str(n.get("name", "")): n for n in nodes if n.get("name")}
+    for grp in groups:
+        if isinstance(grp, dict):
+            dtype = grp.get("data_type")
+            indices = grp.get("data_indices") or []
+        else:
+            dtype = getattr(grp, "data_type", None)
+            indices = getattr(grp, "data_indices", None) or []
+        if dtype and dtype != "node":
+            continue
+        for idx in indices:
+            if isinstance(idx, int) and 0 <= idx < len(graph_data):
+                nm = str(graph_data[idx].get("name", ""))
+                if nm in by_name:
+                    return by_name[nm]
+    return None
 
 
 def build_quiz_trend_figure_zyh(quiz_history: list[dict[str, Any]]) -> dict[str, Any]:
@@ -322,12 +435,25 @@ def build_quiz_trend_figure_zyh(quiz_history: list[dict[str, Any]]) -> dict[str,
             {
                 "name": "正确率",
                 "type": "line",
-                "smooth": True,
-                "symbolSize": 7,
+                "smooth": 0.35,
+                "symbol": "circle",
+                "symbolSize": 8,
                 "encode": {"x": "attempt", "y": "正确率"},
-                "lineStyle": {"width": 2.6, "color": pal["primary"]},
-                "itemStyle": {"color": pal["primary"]},
-                "areaStyle": {"color": pal["primary"], "opacity": 0.12},
+                "lineStyle": {"width": 2.8, "color": pal["primary"]},
+                "itemStyle": {"color": pal["primary"], "borderColor": "#FFFFFF", "borderWidth": 2},
+                "areaStyle": {
+                    "color": {
+                        "type": "linear",
+                        "x": 0,
+                        "y": 0,
+                        "x2": 0,
+                        "y2": 1,
+                        "colorStops": [
+                            {"offset": 0, "color": f"{pal['primary']}30"},
+                            {"offset": 1, "color": f"{pal['primary']}02"},
+                        ],
+                    }
+                },
                 "markLine": {
                     "silent": True,
                     "symbol": "none",
@@ -387,6 +513,7 @@ def render_dashboard_recs_panel_zyh(
                                 f":orange-badge[质量分 {item.get('quality_score', 0)}] {tags_md}"
                             )
                             st.caption(sanitize_resource_desc_zyh(str(item.get("description", "")), max_len=100))
+                            st.space("stretch")
                             url = str(item.get("url", ""))
                             if url.startswith(("http://", "https://")):
                                 st.link_button(
@@ -428,19 +555,51 @@ def render_dashboard_detail_fragment_zyh(
         with st.container(border=True):
             st.markdown("##### :material/hub: 知识前置依赖拓扑图（DAG 实时学情）")
             st.caption(
-                "箭头指向后继依赖（支持拖拽缩放与悬停查看参数）："
+                "点击任意节点即可查看详情并一键刷题（支持拖拽缩放与悬停聚焦）："
                 " :green-badge[已掌握]  :blue-badge[学习中]  :red-badge[薄弱待补]  :gray-badge[未开始]"
             )
             if nodes:
-                st.echarts_chart(
-                    build_dag_figure_zyh(nodes),
-                    height=210,
+                dag_opt = build_dag_figure_zyh(nodes)
+                dag_event = st.echarts_chart(
+                    dag_opt,
+                    height=245,
+                    on_select="rerun",
+                    key=f"dash_dag_chart_{subject}",
                     alt=f"{subject}知识点前置依赖有向无环拓扑图",
                 )
+                picked_node = extract_selected_dag_node_zyh(dag_event, dag_opt, nodes)
+                if picked_node:
+                    p_name = str(picked_node.get("name", ""))
+                    p_status = format_node_status_zyh(str(picked_node.get("status", "pending")))
+                    p_pres = "、".join(picked_node.get("prerequisites") or []) or "起始节点"
+                    p_ef = round(float(picked_node.get("ef", 2.5)), 2)
+                    p_next = picked_node.get("next_review_date") or "未开始"
+                    with st.container(border=True):
+                        c_spot, c_go = st.columns([3.8, 1.3], vertical_alignment="center")
+                        with c_spot:
+                            st.markdown(
+                                f":blue-badge[:material/ads_click: 已选中节点]  **{p_name}**  "
+                                f":gray-badge[{p_status}]  :gray-badge[前置：{p_pres}]  "
+                                f":gray-badge[EF {p_ef:.2f}]  :gray-badge[下次复习：{p_next}]"
+                            )
+                            if picked_node.get("description"):
+                                st.caption(str(picked_node.get("description")))
+                        with c_go:
+                            if st.button(
+                                f"刷题：{p_name[:7]}",
+                                icon=":material/quiz:",
+                                type="primary",
+                                width="stretch",
+                                key=f"dag_spot_quiz_{subject}_{p_name}",
+                            ):
+                                st.session_state["pending_quiz_node"] = p_name
+                                st.session_state["pending_quiz_view"] = "在线自测"
+                                st.session_state["pending_switch_page"] = "AI 刷题与错题本"
+                                st.rerun(scope="app")
             else:
                 st.caption("暂无知识点拓扑数据。")
 
-            st.divider()
+            st.space("small")
             st.markdown("##### :material/account_tree: 知识点明细与 SM-2 复习参数")
             st.caption("未开始学习的节点暂不计算衰减曲线；完成首次自测后自动生成 SM-2 复习周期")
             if nodes:
@@ -480,6 +639,7 @@ def render_dashboard_detail_fragment_zyh(
                     pd.DataFrame(rows),
                     hide_index=True,
                     width="stretch",
+                    key=f"dash_nodes_df_{subject}",
                     alt=f"{subject}知识点前置依赖与SM-2参数明细表",
                     column_config={
                         "知识点": st.column_config.TextColumn("知识点", width="small"),
@@ -529,6 +689,48 @@ def render_dashboard_detail_fragment_zyh(
                 st.info("暂无历史自测记录，完成一次在线自测后将在此绘制成绩走势。", icon=":material/info:")
 
 
+@st.fragment
+def render_global_due_fragment_zyh(subject: str) -> None:
+    """局部刷新片段：展开或折叠跨学科全局遗忘预警时仅局部刷新，不重绘看板图表。"""
+    global_due = load_global_due_reviews_zyh()
+    if not global_due:
+        return
+    other_due = [d for d in global_due if d.get("subject") != subject]
+    global_exp = st.expander(
+        f"跨学科全局遗忘预警（全站共 {len(global_due)} 个待复习，含其他学科 {len(other_due)} 个）",
+        icon=":material/public:",
+        expanded=False,
+        on_change="rerun",
+    )
+    if global_exp.open:
+        with global_exp:
+            st.caption("按当前记忆保留率从低到高排序，支持一键跨学科直达刷题复习。")
+            for g_idx, item in enumerate(global_due[:8]):
+                item_subj = str(item.get("subject", ""))
+                item_name = str(item.get("name", ""))
+                ret_val = item.get("current_retention", 0)
+                st_cn = format_node_status_zyh(str(item.get("status", "")))
+                with st.container(border=True):
+                    c_info, c_go = st.columns([4.2, 1.3], vertical_alignment="center")
+                    with c_info:
+                        st.markdown(
+                            f":blue-badge[{item_subj}]  **{item_name}**  "
+                            f":orange-badge[保留率 {ret_val}%]  :gray-badge[{st_cn}]"
+                        )
+                    with c_go:
+                        if st.button(
+                            "切换并刷题",
+                            icon=":material/arrow_forward:",
+                            key=f"global_due_go_{g_idx}_{item_subj}_{item_name}",
+                            width="stretch",
+                        ):
+                            st.session_state["pending_switch_subject"] = item_subj
+                            st.session_state["pending_quiz_node"] = item_name
+                            st.session_state["pending_quiz_view"] = "在线自测"
+                            st.session_state["pending_switch_page"] = "AI 刷题与错题本"
+                            st.rerun(scope="app")
+
+
 def render_dashboard_page_zyh(
     subject: str,
     nodes: list[dict[str, Any]],
@@ -566,11 +768,6 @@ def render_dashboard_page_zyh(
         if recent_quizzes
         else 0
     )
-    quiz_spark = (
-        [int(float(q.get("score_rate", 0)) * 100) for q in reversed(recent_quizzes)]
-        if len(recent_quizzes) >= 2
-        else None
-    )
 
     with st.grid(4, gap="medium"):
         st.metric(
@@ -586,7 +783,7 @@ def render_dashboard_page_zyh(
         st.metric(
             "待复习 / 预警节点",
             f"{len(due_nodes)} 个",
-            delta=f"含薄弱 {weak_cnt} 个" if weak_cnt else "暂无薄弱项",
+            delta=f"含薄弱 {weak_cnt} 个" if weak_cnt else "状态健康",
             delta_color="inverse" if weak_cnt else "off",
             delta_arrow="off",
             icon=":material/notifications_active:",
@@ -606,14 +803,12 @@ def render_dashboard_page_zyh(
         st.metric(
             "近 10 次平均正确率",
             f"{avg_score}%" if recent_quizzes else "暂无",
-            delta=f"近 {len(recent_quizzes)} 次 / 共 {len(quiz_history)} 次",
+            delta=f"共完成 {len(quiz_history)} 次自测",
             delta_color="off",
             delta_arrow="off",
             icon=":material/insights:",
             border=True,
             height="stretch",
-            chart_data=quiz_spark,
-            chart_type="area",
         )
 
     urgent_node = due_nodes[0] if due_nodes else next((n for n in nodes if n.get("status") != "mastered"), None)
@@ -656,42 +851,8 @@ def render_dashboard_page_zyh(
                 st.session_state["pending_switch_page"] = "动态学习规划"
                 st.rerun()
 
-    global_due = load_global_due_reviews_zyh() if db_connected else []
-    if global_due:
-        other_due = [d for d in global_due if d.get("subject") != subject]
-        global_exp = st.expander(
-            f"跨学科全局遗忘预警（全站共 {len(global_due)} 个待复习，含其他学科 {len(other_due)} 个）",
-            icon=":material/public:",
-            expanded=False,
-            on_change="rerun",
-        )
-        if global_exp.open:
-            with global_exp:
-                st.caption("按当前记忆保留率从低到高排序，支持一键跨学科直达刷题复习。")
-                for g_idx, item in enumerate(global_due[:8]):
-                    item_subj = str(item.get("subject", ""))
-                    item_name = str(item.get("name", ""))
-                    ret_val = item.get("current_retention", 0)
-                    st_cn = format_node_status_zyh(str(item.get("status", "")))
-                    with st.container(border=True):
-                        c_info, c_go = st.columns([4.2, 1.3], vertical_alignment="center")
-                        with c_info:
-                            st.markdown(
-                                f":blue-badge[{item_subj}]  **{item_name}**  "
-                                f":orange-badge[保留率 {ret_val}%]  :gray-badge[{st_cn}]"
-                            )
-                        with c_go:
-                            if st.button(
-                                "切换并刷题",
-                                icon=":material/arrow_forward:",
-                                key=f"global_due_go_{g_idx}_{item_subj}_{item_name}",
-                                width="stretch",
-                            ):
-                                st.session_state["pending_switch_subject"] = item_subj
-                                st.session_state["pending_quiz_node"] = item_name
-                                st.session_state["pending_quiz_view"] = "在线自测"
-                                st.session_state["pending_switch_page"] = "AI 刷题与错题本"
-                                st.rerun()
+    if db_connected:
+        render_global_due_fragment_zyh(subject)
 
     st.space("small")
     col_left, col_right = st.columns([3, 2], gap="medium")

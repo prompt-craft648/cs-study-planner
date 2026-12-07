@@ -204,9 +204,8 @@ def render_pomodoro_fragment_zyh(subject: str, daily_hours: float) -> None:
                     st.rerun(scope="app")
 
 
-@st.fragment
-def render_node_manager_fragment_zyh(subject: str, daily_hours: float) -> None:
-    """局部刷新片段：在当前学科内新增、修改或删除单个知识点及前置依赖关系。"""
+def render_node_manager_body_zyh(subject: str, daily_hours: float) -> None:
+    """在右侧抽屉内渲染单节点新增、编辑、环依赖检测与删除交互表单。"""
     nodes = load_nodes_zyh(subject)
     mode = st.segmented_control(
         "知识点操作模式",
@@ -323,9 +322,8 @@ def render_node_manager_fragment_zyh(subject: str, daily_hours: float) -> None:
                 st.caption("每个学科至少保留 1 个知识点，无法删除最后一个节点。")
 
 
-@st.fragment
-def render_planner_timeline_fragment_zyh(subject: str, daily_hours: float) -> None:
-    """局部刷新片段：仅在任务打卡或切换『仅看未完成』时局部更新进度条与时间线，绝不闪烁顶栏与控制台。"""
+def render_planner_timeline_body_zyh(subject: str, daily_hours: float) -> None:
+    """渲染当前学科进度条、仅看未完成开关、.ics 日历导出与按日可折叠任务时间线。"""
     current_tasks = load_tasks_zyh(subject, daily_hours=daily_hours)
     if not current_tasks:
         st.success("当前学科暂无待执行规划任务，可点击上方「按学情动态重排」或前往刷题检验掌握度！", icon=":material/celebration:")
@@ -354,8 +352,8 @@ def render_planner_timeline_fragment_zyh(subject: str, daily_hours: float) -> No
             text=f"当前日程完成进度：{done_total} / {len(current_tasks)} 项（{int(done_total / len(current_tasks) * 100)}%）",
         )
     with filter_col:
-        only_pending = st.checkbox(
-            "仅看未完成任务",
+        only_pending = st.toggle(
+            "仅看未完成",
             value=False,
             key=f"planner_only_pending_{subject}",
         )
@@ -437,110 +435,81 @@ def render_planner_timeline_fragment_zyh(subject: str, daily_hours: float) -> No
                             st.badge(f"P{p_val}", color="red" if p_val == 1 else "gray")
 
 
-def render_planner_page_zyh(
+@st.dialog("创建新计算机学科学习路线", position="right", width="medium")
+def open_create_roadmap_dialog_zyh() -> None:
+    """右侧抽屉弹窗：AI 或离线生成任意计算机学科 6 节点拓扑学习路线并自动切换。"""
+    st.caption("输入任意计算机方向主题，系统将生成带前置依赖的拓扑路线并自动初始化日程。")
+    with st.form("create_roadmap_form"):
+        new_subj = st.text_input("目标学科 / 技术主题", placeholder="例如：计算机网络、Linux运维、PyTorch深度学习...")
+        new_goal = st.text_input("个人学习目标（可选）", placeholder="例如：3周掌握核心原理并完成期末实战项目")
+        gen_btn = st.form_submit_button("生成并预览路线", icon=":material/auto_awesome:", type="primary", width="stretch")
+
+    if gen_btn:
+        if not new_subj.strip():
+            st.warning("请先输入目标学科或技术主题。", icon=":material/warning:")
+        else:
+            with st.spinner("正在生成前置依赖学习路线..."):
+                roadmap_pack = generate_learning_roadmap_zyh(
+                    subject=new_subj.strip(),
+                    goal=new_goal.strip(),
+                    api_key=st.session_state.get("ai_api_key", ""),
+                    base_url=st.session_state.get("ai_base_url", ""),
+                    model=st.session_state.get("ai_model", ""),
+                )
+                st.session_state["preview_roadmap"] = {
+                    "subject": new_subj.strip(),
+                    "pack": roadmap_pack,
+                }
+
+    if "preview_roadmap" in st.session_state:
+        preview = st.session_state["preview_roadmap"]
+        p_subj = preview["subject"]
+        p_pack = preview["pack"]
+        p_nodes = p_pack.get("nodes", [])
+        st.caption(f"预览学科：**{p_subj}** ｜ {p_pack.get('message', '')}")
+        for i, nd in enumerate(p_nodes, start=1):
+            pre = "、".join(nd.get("prerequisites") or []) or "起始节点"
+            st.markdown(
+                f"{i}. **{nd.get('name')}** "
+                f":blue-badge[难度 {nd.get('difficulty')}/5] "
+                f":gray-badge[{nd.get('estimated_hours')}h] "
+                f":violet-badge[前置：{pre}]"
+            )
+        if st.button(
+            f"确认写入《{p_subj}》并自动切换",
+            icon=":material/check:",
+            type="primary",
+            width="stretch",
+        ):
+            saved_ids = save_generated_roadmap_zyh(p_subj, p_nodes)
+            if saved_ids:
+                generate_initial_plan_zyh(
+                    p_subj, daily_hours=float(st.session_state.get("daily_hours", 2.0))
+                )
+                st.session_state.pop("preview_roadmap", None)
+                st.session_state["pending_switch_subject"] = p_subj
+                st.toast(f"已创建《{p_subj}》并自动切换！", icon=":material/check_circle:")
+                st.rerun(scope="app")
+            else:
+                st.error("写入数据库失败，请检查数据库状态。", icon=":material/error:")
+
+
+@st.dialog("管理当前学科知识点", position="right", width="medium")
+def open_node_manager_dialog_zyh(subject: str, daily_hours: float) -> None:
+    """右侧抽屉弹窗：集中承载单节点增删改与前置依赖环检测面板。"""
+    st.caption(f"当前编辑学科：《{subject}》，保存后可自动按最新拓扑重排日程。")
+    render_node_manager_body_zyh(subject, daily_hours)
+
+
+@st.fragment
+def render_planner_workspace_fragment_zyh(
     subject: str,
     nodes: list[dict[str, Any]],
-    tasks: list[dict[str, Any]],
     all_subjects: list[str] | None = None,
 ) -> None:
-    """渲染 AI 新学科路线创建、考试倒排测算、动态重排与局部刷新打卡时间线页面。"""
-    del tasks  # 时间线片段按需读取缓存，确保打卡与重排零延迟同步
-    render_page_header_zyh(
-        title=f"动态学习规划器 · {subject}",
-        subtitle="融合前置拓扑排序、考试倒排预算测算、遗忘复习与卡壳补弱，按日学时自动排程",
-        icon=":material/calendar_month:",
-        badges=[
-            ("拓扑依赖排程", ":material/account_tree:", "blue"),
-            ("考试倒排 + 自适应重排", ":material/auto_fix_high:", "violet"),
-        ],
-    )
-
-    create_exp = st.expander(
-        "创建新计算机学科学习路线（写入后自动切换）",
-        icon=":material/add_circle:",
-        on_change="rerun",
-    )
-    if create_exp.open or "preview_roadmap" in st.session_state:
-        with create_exp:
-            with st.form("create_roadmap_form"):
-                new_subj = st.text_input("目标学科 / 技术主题", placeholder="例如：计算机网络、Linux运维、PyTorch深度学习...")
-                new_goal = st.text_input("个人学习目标（可选）", placeholder="例如：3周掌握核心原理并完成期末实战项目")
-                gen_btn = st.form_submit_button("生成并预览路线", icon=":material/auto_awesome:", type="primary")
-
-            if gen_btn:
-                if not new_subj.strip():
-                    st.warning("请先输入目标学科或技术主题。", icon=":material/warning:")
-                else:
-                    with st.spinner("正在生成前置依赖学习路线..."):
-                        roadmap_pack = generate_learning_roadmap_zyh(
-                            subject=new_subj.strip(),
-                            goal=new_goal.strip(),
-                            api_key=st.session_state.get("ai_api_key", ""),
-                            base_url=st.session_state.get("ai_base_url", ""),
-                            model=st.session_state.get("ai_model", ""),
-                        )
-                        st.session_state["preview_roadmap"] = {
-                            "subject": new_subj.strip(),
-                            "pack": roadmap_pack,
-                        }
-
-            if "preview_roadmap" in st.session_state:
-                preview = st.session_state["preview_roadmap"]
-                p_subj = preview["subject"]
-                p_pack = preview["pack"]
-                p_nodes = p_pack.get("nodes", [])
-                st.caption(f"预览学科：**{p_subj}** ｜ {p_pack.get('message', '')}")
-                for i, nd in enumerate(p_nodes, start=1):
-                    pre = "、".join(nd.get("prerequisites") or []) or "起始节点"
-                    st.markdown(
-                        f"{i}. **{nd.get('name')}** "
-                        f":blue-badge[难度 {nd.get('difficulty')}/5] "
-                        f":gray-badge[{nd.get('estimated_hours')}h] "
-                        f":violet-badge[前置：{pre}]"
-                    )
-                if st.button(
-                    f"确认写入《{p_subj}》并自动切换",
-                    icon=":material/check:",
-                    type="primary",
-                    width="stretch",
-                ):
-                    saved_ids = save_generated_roadmap_zyh(p_subj, p_nodes)
-                    if saved_ids:
-                        generate_initial_plan_zyh(
-                            p_subj, daily_hours=float(st.session_state.get("daily_hours", 2.0))
-                        )
-                        st.session_state.pop("preview_roadmap", None)
-                        st.session_state["pending_switch_subject"] = p_subj
-                        st.toast(f"已创建《{p_subj}》并自动切换！", icon=":material/check_circle:")
-                        st.rerun()
-                    else:
-                        st.error("写入数据库失败，请检查数据库状态。", icon=":material/error:")
-
-    daily_hours_cur = float(st.session_state.get("daily_hours", 2.0))
-    exp_node_col, exp_pomo_col = st.columns(2, gap="small")
-    with exp_node_col:
-        node_mgr_exp = st.expander(
-            "管理当前学科知识点（增 / 改 / 删与前置依赖）",
-            icon=":material/account_tree:",
-            on_change="rerun",
-        )
-        if node_mgr_exp.open:
-            with node_mgr_exp:
-                render_node_manager_fragment_zyh(subject, daily_hours_cur)
-    with exp_pomo_col:
-        pomo_exp = st.expander(
-            "专注学习番茄钟（计时联动日程打卡）",
-            icon=":material/timer:",
-            expanded=bool(st.session_state.get("pomo_running")),
-            on_change="rerun",
-        )
-        if pomo_exp.open:
-            with pomo_exp:
-                render_pomodoro_fragment_zyh(subject, daily_hours_cur)
-
-    # 顶部动态排程与考试倒排控制台
+    """局部刷新片段：动态学时滑块、考试日期倒排、重排控制台与任务打卡时间线均在局部完成，零整页闪烁。"""
     with st.container(border=True):
-        ctrl_l, ctrl_exam, ctrl_btn, ctrl_manage = st.columns([2.1, 1.4, 1.5, 1.3], vertical_alignment="bottom")
+        ctrl_l, ctrl_exam, ctrl_btn, ctrl_manage = st.columns([2.2, 1.4, 1.5, 1.2], vertical_alignment="bottom")
         with ctrl_l:
             daily_hours = st.slider(
                 "每日可投入学习时长（小时）",
@@ -595,7 +564,7 @@ def render_planner_page_zyh(
                     ):
                         if delete_subject_zyh(subject):
                             st.toast(f"已删除学科《{subject}》。", icon=":material/delete:")
-                            st.rerun()
+                            st.rerun(scope="app")
                 else:
                     st.caption("系统至少保留 1 个学科，当前无法删除。")
 
@@ -621,4 +590,47 @@ def render_planner_page_zyh(
             icon=":material/tune:",
         )
 
-    render_planner_timeline_fragment_zyh(subject, daily_hours)
+    render_planner_timeline_body_zyh(subject, daily_hours)
+
+
+def render_planner_page_zyh(
+    subject: str,
+    nodes: list[dict[str, Any]],
+    tasks: list[dict[str, Any]],
+    all_subjects: list[str] | None = None,
+) -> None:
+    """渲染动态学习规划器：顶部工具条（侧边抽屉建路线/管节点 + 番茄钟开关）与局部刷新控制台时间线。"""
+    del tasks  # 时间线按需读取缓存，确保打卡与重排零延迟同步
+    render_page_header_zyh(
+        title=f"动态学习规划器 · {subject}",
+        subtitle="融合前置拓扑排序、考试倒排预算测算、遗忘复习与卡壳补弱，按日学时自动排程",
+        icon=":material/calendar_month:",
+        badges=[
+            ("拓扑依赖排程", ":material/account_tree:", "blue"),
+            ("考试倒排 + 自适应重排", ":material/auto_fix_high:", "violet"),
+        ],
+    )
+
+    daily_hours_cur = float(st.session_state.get("daily_hours", 2.0))
+    t_new, t_edit, t_pomo, t_spacer = st.columns([1.4, 1.4, 1.4, 1.8], vertical_alignment="center")
+    with t_new:
+        if st.button("新建学科路线", icon=":material/add_circle:", width="stretch", key=f"open_roadmap_btn_{subject}"):
+            open_create_roadmap_dialog_zyh()
+    with t_edit:
+        if st.button("编辑知识图谱", icon=":material/account_tree:", width="stretch", key=f"open_node_mgr_btn_{subject}"):
+            open_node_manager_dialog_zyh(subject, daily_hours_cur)
+    with t_pomo:
+        show_pomo = st.toggle(
+            "专注番茄钟",
+            value=bool(st.session_state.get("pomo_running", False)),
+            key=f"planner_show_pomo_{subject}",
+        )
+    with t_spacer:
+        st.caption(f"当前学科共 **{len(nodes)}** 个知识点 · 支持侧边抽屉快速微调图谱")
+
+    if show_pomo or st.session_state.get("pomo_running"):
+        with st.container(border=True):
+            st.markdown("##### :material/timer: 专注学习番茄钟")
+            render_pomodoro_fragment_zyh(subject, daily_hours_cur)
+
+    render_planner_workspace_fragment_zyh(subject, nodes, all_subjects=all_subjects)

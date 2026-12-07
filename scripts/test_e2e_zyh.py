@@ -75,6 +75,7 @@ from ui.dashboard import (
     build_mastery_figure_zyh,
     build_quiz_trend_figure_zyh,
     build_retention_figure_zyh,
+    extract_selected_dag_node_zyh,
 )
 from ui.export_view import check_backend_ready_zyh
 from ui.planner_view import calc_exam_budget_hint_zyh, calc_pomodoro_remaining_zyh
@@ -87,6 +88,7 @@ from ui.styles import (
     format_source_cn_zyh,
     format_tag_cn_zyh,
     format_theme_preset_label_zyh,
+    format_theme_short_label_zyh,
     get_theme_preset_names_zyh,
     is_seed_disclaimer_note_zyh,
     sanitize_badge_text_zyh,
@@ -186,6 +188,7 @@ def test_invalid_inputs_stress_zyh(tmp_db: str) -> None:
     assert format_tag_cn_zyh("tutorial") == "教程"
     presets = get_theme_preset_names_zyh()
     assert len(presets) == 4 and all(format_theme_preset_label_zyh(p) for p in presets)
+    assert all(len(format_theme_short_label_zyh(p)) == 2 for p in presets)
     assert "调整每日学时" in format_plan_reason_zyh("触发：hours_changed")
     assert format_datetime_cn_zyh("2026-12-01T19:33:12") == "12月01日 19:33"
     assert is_seed_disclaimer_note_zyh("人工精选静态导航；stars 非实时统计") is True
@@ -303,12 +306,30 @@ def test_cold_start_full_loop_zyh(tmp_db: str) -> None:
     py_hist = load_quiz_history_zyh("Python核心", db_path=tmp_db)
     curve = load_retention_curve_zyh(2.5, 6, 14)
     assert len(curve) == 15 and curve[0]["retention"] == 100
-    build_retention_figure_zyh(py_nodes)
-    build_mastery_figure_zyh(py_nodes)
+    ret_opt = build_retention_figure_zyh(py_nodes)
+    assert ret_opt["series"] and "markArea" in ret_opt["series"][0]
+    pie_opt = build_mastery_figure_zyh(py_nodes)
+    assert "title" in pie_opt and "%" in pie_opt["title"]["text"]
     build_quiz_trend_figure_zyh(py_hist)
     dag_opt = build_dag_figure_zyh(py_nodes)
     assert dag_opt["series"] and len(dag_opt["series"][0]["data"]) == len(py_nodes)
     assert len(dag_opt["series"][0]["links"]) >= len(py_nodes) - 1
+    assert dag_opt["series"][0].get("selectedMode") == "single"
+
+    class _MockEvent_zyh:
+        """用于单测 ECharts DAG 节点点击事件解析的轻量桩对象。"""
+
+        def __init__(self, selected_groups: list[dict]) -> None:
+            """初始化模拟选中事件字典。"""
+            self.selection = {"selected": selected_groups}
+
+    picked = extract_selected_dag_node_zyh(
+        _MockEvent_zyh([{"data_type": "node", "data_indices": [0]}]), dag_opt, py_nodes
+    )
+    assert picked is not None and picked["name"] == dag_opt["series"][0]["data"][0]["name"]
+    assert extract_selected_dag_node_zyh(
+        _MockEvent_zyh([{"data_type": "edge", "data_indices": [0]}]), dag_opt, py_nodes
+    ) is None
 
     weak_node = next(n for n in py_nodes if n["status"] == "weak")
     mastered_node = next(n for n in py_nodes if n["status"] == "mastered")

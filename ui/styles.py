@@ -27,12 +27,14 @@ THEME_PRESETS: dict[str, dict[str, Any]] = {
         "label": "晴空钴蓝（经典学术）",
         "accent": "#2563EB",
         "accent_hover": "#1D4ED8",
+        "accent_grad": "linear-gradient(135deg, #3B82F6 0%, #1D4ED8 100%)",
+        "accent_glow": "rgba(37, 99, 235, 0.22)",
         "accent_soft": "#EFF6FF",
         "accent_border": "#BFDBFE",
         "accent_text": "#1D4ED8",
-        "app_bg": "#F8FAFC",
-        "sidebar_bg": "#F1F5F9",
-        "hero_bg": "linear-gradient(135deg, #FFFFFF 0%, #EFF6FF 100%)",
+        "app_bg": "#F7F9FC",
+        "sidebar_bg": "#F1F5FA",
+        "hero_bg": "radial-gradient(circle at 92% 14%, rgba(59, 130, 246, 0.14) 0%, rgba(239, 246, 255, 0.45) 42%, #FFFFFF 100%)",
         "hero_border": "#DBEAFE",
         "chart_lines": ["#2563EB", "#DC2626", "#059669", "#D97706", "#7C3AED"],
         "dag_learning": ("#EFF6FF", "#1D4ED8", "#2563EB"),
@@ -41,12 +43,14 @@ THEME_PRESETS: dict[str, dict[str, Any]] = {
         "label": "森系墨绿（护眼专注）",
         "accent": "#059669",
         "accent_hover": "#047857",
+        "accent_grad": "linear-gradient(135deg, #10B981 0%, #047857 100%)",
+        "accent_glow": "rgba(5, 150, 105, 0.22)",
         "accent_soft": "#ECFDF5",
         "accent_border": "#A7F3D0",
         "accent_text": "#047857",
         "app_bg": "#F4FAF7",
         "sidebar_bg": "#EAF4EF",
-        "hero_bg": "linear-gradient(135deg, #FFFFFF 0%, #ECFDF5 100%)",
+        "hero_bg": "radial-gradient(circle at 92% 14%, rgba(16, 185, 129, 0.14) 0%, rgba(236, 253, 245, 0.5) 42%, #FFFFFF 100%)",
         "hero_border": "#D1FAE5",
         "chart_lines": ["#059669", "#DC2626", "#0284C7", "#D97706", "#7C3AED"],
         "dag_learning": ("#ECFDF5", "#047857", "#059669"),
@@ -55,12 +59,14 @@ THEME_PRESETS: dict[str, dict[str, Any]] = {
         "label": "暖纸书卷（温和阅读）",
         "accent": "#C2410C",
         "accent_hover": "#9A3412",
+        "accent_grad": "linear-gradient(135deg, #EA580C 0%, #9A3412 100%)",
+        "accent_glow": "rgba(194, 65, 12, 0.22)",
         "accent_soft": "#FFF7ED",
         "accent_border": "#FED7AA",
         "accent_text": "#9A3412",
         "app_bg": "#FCFBF7",
-        "sidebar_bg": "#F5F0E6",
-        "hero_bg": "linear-gradient(135deg, #FFFFFF 0%, #FFF7ED 100%)",
+        "sidebar_bg": "#F6F1E8",
+        "hero_bg": "radial-gradient(circle at 92% 14%, rgba(234, 88, 12, 0.13) 0%, rgba(255, 247, 237, 0.55) 44%, #FFFFFF 100%)",
         "hero_border": "#FFEDD5",
         "chart_lines": ["#C2410C", "#059669", "#2563EB", "#D97706", "#7C3AED"],
         "dag_learning": ("#FFF7ED", "#9A3412", "#C2410C"),
@@ -69,12 +75,14 @@ THEME_PRESETS: dict[str, dict[str, Any]] = {
         "label": "极简紫韵（现代极客）",
         "accent": "#6D28D9",
         "accent_hover": "#5B21B6",
+        "accent_grad": "linear-gradient(135deg, #8B5CF6 0%, #5B21B6 100%)",
+        "accent_glow": "rgba(109, 40, 217, 0.22)",
         "accent_soft": "#F5F3FF",
         "accent_border": "#DDD6FE",
         "accent_text": "#5B21B6",
         "app_bg": "#FAF9FF",
         "sidebar_bg": "#F2EFFB",
-        "hero_bg": "linear-gradient(135deg, #FFFFFF 0%, #F5F3FF 100%)",
+        "hero_bg": "radial-gradient(circle at 92% 14%, rgba(139, 92, 246, 0.14) 0%, rgba(245, 243, 255, 0.52) 42%, #FFFFFF 100%)",
         "hero_border": "#EDE9FE",
         "chart_lines": ["#6D28D9", "#DC2626", "#059669", "#2563EB", "#D97706"],
         "dag_learning": ("#F5F3FF", "#5B21B6", "#6D28D9"),
@@ -109,6 +117,17 @@ def format_theme_preset_label_zyh(preset_key: str) -> str:
     return str(preset["label"]) if preset else preset_key
 
 
+def format_theme_short_label_zyh(preset_key: str) -> str:
+    """将色调方案键名精简为 2 字胶囊标签，确保侧边栏四色调单行齐整排布不折行。"""
+    short_map = {
+        "晴空钴蓝": "钴蓝",
+        "森系墨绿": "墨绿",
+        "暖纸书卷": "暖纸",
+        "极简紫韵": "紫韵",
+    }
+    return short_map.get(preset_key, preset_key[:2])
+
+
 def get_active_theme_zyh() -> dict[str, Any]:
     """读取当前会话选中的界面色调配置字典，默认返回晴空钴蓝。"""
     try:
@@ -119,10 +138,12 @@ def get_active_theme_zyh() -> dict[str, Any]:
 
 
 def inject_custom_css_zyh() -> None:
-    """根据当前所选色调注入统一浅色学术工作台样式（主按钮、画布、侧边栏、卡片与顶栏）。"""
+    """根据当前所选色调注入现代学术工作台高质感样式、侧边栏胶囊导航与顺滑微动效。"""
     t = get_active_theme_zyh()
     accent = t["accent"]
     accent_hover = t["accent_hover"]
+    accent_grad = t["accent_grad"]
+    accent_glow = t["accent_glow"]
     accent_soft = t["accent_soft"]
     accent_border = t["accent_border"]
     accent_text = t["accent_text"]
@@ -134,30 +155,60 @@ def inject_custom_css_zyh() -> None:
     st.html(
         f"""
         <style>
+        @keyframes csFadeSlide {{
+            from {{ opacity: 0; transform: translateY(5px); }}
+            to {{ opacity: 1; transform: translateY(0); }}
+        }}
+
+        /* 精致自定义细滚动条 */
+        ::-webkit-scrollbar {{
+            width: 6px;
+            height: 6px;
+        }}
+        ::-webkit-scrollbar-track {{
+            background: transparent;
+        }}
+        ::-webkit-scrollbar-thumb {{
+            background: rgba(100, 116, 139, 0.25);
+            border-radius: 999px;
+        }}
+        ::-webkit-scrollbar-thumb:hover {{
+            background: rgba(100, 116, 139, 0.45);
+        }}
+
         /* 画布与侧边栏色调同步 */
         .stApp {{
             background-color: {app_bg};
         }}
         section[data-testid="stSidebar"] {{
             background-color: {sidebar_bg};
+            border-right: 1px solid rgba(15, 23, 42, 0.06);
         }}
 
-        /* 可用态主按钮统一跟随当前色调，保持高对比纯白文字 */
+        /* 主按钮：渐变质感 + 主题光晕 + 触感按压反馈（仅限可用态） */
         button[kind="primary"]:not(:disabled),
         button[data-testid="stBaseButton-primary"]:not(:disabled),
         button[data-testid="stBaseButton-primaryFormSubmit"]:not(:disabled) {{
-            background-color: {accent} !important;
+            background: {accent_grad} !important;
             border-color: {accent} !important;
             color: #FFFFFF !important;
             font-weight: 600 !important;
-            transition: background-color 0.15s ease, box-shadow 0.15s ease !important;
+            box-shadow: 0 2px 8px -2px {accent_glow} !important;
+            transition: transform 0.15s cubic-bezier(0.22, 1, 0.36, 1),
+                        box-shadow 0.16s ease,
+                        filter 0.15s ease !important;
         }}
         button[kind="primary"]:not(:disabled):hover,
         button[data-testid="stBaseButton-primary"]:not(:disabled):hover,
         button[data-testid="stBaseButton-primaryFormSubmit"]:not(:disabled):hover {{
-            background-color: {accent_hover} !important;
-            border-color: {accent_hover} !important;
-            box-shadow: 0 2px 10px rgba(15, 23, 42, 0.12) !important;
+            filter: brightness(0.95);
+            box-shadow: 0 6px 16px -3px {accent_glow} !important;
+            transform: translateY(-1px);
+        }}
+        button[kind="primary"]:not(:disabled):active,
+        button[data-testid="stBaseButton-primary"]:not(:disabled):active,
+        button[data-testid="stBaseButton-primaryFormSubmit"]:not(:disabled):active {{
+            transform: scale(0.985) translateY(0) !important;
         }}
         button[kind="primary"]:not(:disabled) p,
         button[data-testid="stBaseButton-primary"]:not(:disabled) p,
@@ -168,66 +219,236 @@ def inject_custom_css_zyh() -> None:
             color: #FFFFFF !important;
         }}
 
-        /* 次级按钮与链接按钮悬停色调呼应 */
+        /* 次级按钮与链接按钮悬停呼应 */
+        button[kind="secondary"]:not(:disabled),
+        button[data-testid="stBaseButton-secondary"]:not(:disabled),
+        a[data-testid="stBaseLinkButton-secondary"] {{
+            background-color: #FFFFFF !important;
+            transition: background-color 0.15s ease, border-color 0.15s ease,
+                        color 0.15s ease, transform 0.15s ease !important;
+        }}
         button[kind="secondary"]:not(:disabled):hover,
         button[data-testid="stBaseButton-secondary"]:not(:disabled):hover,
         a[data-testid="stBaseLinkButton-secondary"]:hover {{
             border-color: {accent} !important;
             color: {accent_text} !important;
             background-color: {accent_soft} !important;
+            transform: translateY(-0.5px);
         }}
 
-        /* 卡片清爽层级与微阴影 */
+        /* 卡片双层微阴影与柔顺悬停层级 */
         div[data-testid="stVerticalBlockBorderWrapper"] {{
             background-color: #FFFFFF;
-            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
-            transition: border-color 0.15s ease, box-shadow 0.15s ease;
+            box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04),
+                        0 4px 12px -4px rgba(15, 23, 42, 0.03);
+            transition: border-color 0.18s ease, box-shadow 0.2s ease, transform 0.18s ease;
         }}
         div[data-testid="stVerticalBlockBorderWrapper"]:hover {{
             border-color: {accent_border} !important;
+            box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05),
+                        0 8px 20px -6px rgba(15, 23, 42, 0.06);
         }}
 
-        /* Metric KPI 卡片纯白底色与清晰层次 */
+        /* KPI 指标卡均衡柔和层次 */
         div[data-testid="stMetric"] {{
             background-color: #FFFFFF;
-            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
-            transition: border-color 0.15s ease;
+            box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04),
+                        0 4px 12px -4px rgba(15, 23, 42, 0.03);
+            transition: border-color 0.18s ease, box-shadow 0.2s ease, transform 0.18s ease;
         }}
         div[data-testid="stMetric"]:hover {{
             border-color: {accent_border} !important;
+            transform: translateY(-1px);
+            box-shadow: 0 4px 14px -4px {accent_glow};
+        }}
+
+        /* 折叠面板清爽纯白表头 */
+        details[data-testid="stExpander"] {{
+            background-color: #FFFFFF;
+            border-radius: 12px !important;
+            box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+            transition: border-color 0.16s ease, box-shadow 0.16s ease;
+        }}
+        details[data-testid="stExpander"]:hover {{
+            border-color: {accent_border} !important;
+        }}
+
+        /* 分段控制器选中态与当前色调同步 */
+        button[data-testid="stBaseButton-segmented_controlActive"],
+        button[data-testid="stBaseButton-pillsActive"] {{
+            background-color: {accent_soft} !important;
+            border-color: {accent} !important;
+            color: {accent_text} !important;
+            font-weight: 600 !important;
+        }}
+        button[data-testid="stBaseButton-segmented_controlActive"] p,
+        button[data-testid="stBaseButton-pillsActive"] p,
+        button[data-testid="stBaseButton-segmented_controlActive"] span,
+        button[data-testid="stBaseButton-pillsActive"] span {{
+            color: {accent_text} !important;
+        }}
+
+        /* 输入框聚焦柔和光晕 */
+        div[data-baseweb="input"]:focus-within,
+        div[data-baseweb="base-input"]:focus-within,
+        div[data-baseweb="select"] > div:focus-within {{
+            border-color: {accent} !important;
+            box-shadow: 0 0 0 3px {accent_soft} !important;
         }}
 
         /* 禁用按钮清晰置灰 */
         button:disabled {{
-            opacity: 0.48 !important;
+            opacity: 0.45 !important;
             cursor: not-allowed !important;
         }}
 
-        /* 提升未勾选复选框与单选圆圈在纯白卡片上的清晰度 */
-        label[data-baseweb="checkbox"]:has(input:not(:checked)) > span:first-child,
-        label[data-baseweb="radio"]:has(input:not(:checked)) > div:first-child {{
+        /* 主区复选框清晰度 + 刷题单选卡式交互高亮 */
+        section[data-testid="stMain"] label[data-baseweb="checkbox"]:has(input:not(:checked)) > span:first-child,
+        section[data-testid="stMain"] label[data-baseweb="radio"]:has(input:not(:checked)) > div:first-child {{
             border: 1.5px solid #94A3B8 !important;
         }}
-
-        /* 侧边栏导航项柔和悬停 */
-        section[data-testid="stSidebar"] label[data-baseweb="radio"] {{
-            border-radius: 8px;
-            padding: 5px 10px;
-            transition: background-color 0.14s ease;
+        section[data-testid="stMain"] div[role="radiogroup"] {{
+            gap: 6px;
         }}
-        section[data-testid="stSidebar"] label[data-baseweb="radio"]:hover {{
+        section[data-testid="stMain"] div[role="radiogroup"] label[data-baseweb="radio"] {{
+            padding: 9px 14px;
+            border-radius: 10px;
+            border: 1px solid #E2E8F0;
+            background-color: #FAFBFC;
+            width: 100%;
+            cursor: pointer;
+            transition: background-color 0.14s ease, border-color 0.14s ease, transform 0.14s ease;
+        }}
+        section[data-testid="stMain"] div[role="radiogroup"] label[data-baseweb="radio"]:hover {{
             background-color: {accent_soft};
+            border-color: {accent_border};
+        }}
+        section[data-testid="stMain"] div[role="radiogroup"] label[data-baseweb="radio"]:has(input:checked) {{
+            background-color: {accent_soft};
+            border-color: {accent};
+            box-shadow: 0 1px 4px -1px {accent_glow};
         }}
 
-        /* 页面顶部学习工作台横幅 */
+        /* 侧边栏 Linear/Notion 风格胶囊导航（隐藏传统圆点，突出当前高亮） */
+        section[data-testid="stSidebar"] div[role="radiogroup"] {{
+            gap: 4px;
+        }}
+        section[data-testid="stSidebar"] div[role="radiogroup"] label[data-baseweb="radio"] {{
+            border-radius: 9px;
+            padding: 8px 12px;
+            margin: 0 !important;
+            width: 100%;
+            border: 1px solid transparent;
+            cursor: pointer;
+            transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+        }}
+        section[data-testid="stSidebar"] div[role="radiogroup"] label[data-baseweb="radio"] > div:first-child {{
+            display: none !important;
+        }}
+        section[data-testid="stSidebar"] div[role="radiogroup"] label[data-baseweb="radio"] > div:last-child {{
+            padding-left: 0 !important;
+        }}
+        section[data-testid="stSidebar"] div[role="radiogroup"] label[data-baseweb="radio"]:hover {{
+            background-color: rgba(255, 255, 255, 0.8);
+            border-color: rgba(15, 23, 42, 0.06);
+        }}
+        section[data-testid="stSidebar"] div[role="radiogroup"] label[data-baseweb="radio"]:has(input:checked) {{
+            background-color: #FFFFFF;
+            border-color: {accent_border};
+            box-shadow: inset 3px 0 0 {accent}, 0 1px 3px rgba(15, 23, 42, 0.06);
+        }}
+        section[data-testid="stSidebar"] div[role="radiogroup"] label[data-baseweb="radio"]:has(input:checked) p,
+        section[data-testid="stSidebar"] div[role="radiogroup"] label[data-baseweb="radio"]:has(input:checked) span {{
+            color: {accent_text} !important;
+            font-weight: 600 !important;
+        }}
+
+        /* 侧边栏精致微标题 */
+        .cs-side-label {{
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.08em;
+            color: #64748B;
+            text-transform: uppercase;
+            margin: 14px 0 6px 2px;
+        }}
+
+        /* 侧边栏品牌徽标块 */
+        .cs-brand {{
+            display: flex;
+            align-items: center;
+            gap: 11px;
+            background: #FFFFFF;
+            border: 1px solid rgba(15, 23, 42, 0.07);
+            border-radius: 12px;
+            padding: 11px 13px;
+            margin-bottom: 10px;
+            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+        }}
+        .cs-brand-mark {{
+            width: 36px;
+            height: 36px;
+            border-radius: 10px;
+            background: {accent_grad};
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+            box-shadow: 0 4px 10px -2px {accent_glow};
+        }}
+        .cs-brand-name {{
+            font-family: 'Segoe UI', 'Microsoft YaHei', sans-serif;
+            font-size: 16px;
+            font-weight: 800;
+            letter-spacing: -0.01em;
+            color: #0F172A;
+            line-height: 1.15;
+        }}
+        .cs-brand-tag {{
+            font-size: 11px;
+            color: #64748B;
+            margin-top: 2px;
+        }}
+
+        /* 侧边栏极简状态底栏 */
+        .cs-side-footer {{
+            margin-top: 14px;
+            padding: 10px 12px;
+            border-radius: 10px;
+            background: rgba(255, 255, 255, 0.78);
+            border: 1px solid rgba(15, 23, 42, 0.06);
+        }}
+        .cs-status-row {{
+            display: flex;
+            align-items: center;
+            gap: 7px;
+            font-size: 12px;
+            font-weight: 600;
+            color: #0F172A;
+        }}
+        .cs-status-dot {{
+            width: 8px;
+            height: 8px;
+            border-radius: 999px;
+            display: inline-block;
+            flex-shrink: 0;
+        }}
+        .cs-side-meta {{
+            font-size: 11px;
+            color: #64748B;
+            margin-top: 4px;
+        }}
+
+        /* 页面顶部柔光渐变横幅 */
         .cs-hero {{
             background: {hero_bg};
             border: 1px solid {hero_border};
-            border-left: 4px solid {accent};
-            border-radius: 10px;
-            padding: 16px 20px;
+            border-radius: 14px;
+            padding: 16px 22px;
             margin-bottom: 14px;
-            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+            box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03),
+                        0 6px 18px -8px {accent_glow};
+            animation: csFadeSlide 0.22s cubic-bezier(0.16, 1, 0.3, 1);
         }}
         .cs-hero-inner {{
             display: flex;
@@ -237,16 +458,17 @@ def inject_custom_css_zyh() -> None:
             flex-wrap: wrap;
         }}
         .cs-kicker {{
-            font-size: 12px;
-            font-weight: 600;
-            letter-spacing: 0.04em;
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.08em;
             color: {accent};
             margin-bottom: 4px;
         }}
         .cs-title {{
             font-family: 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', sans-serif;
             font-size: 22px;
-            font-weight: 700;
+            font-weight: 800;
+            letter-spacing: -0.02em;
             line-height: 1.25;
             color: #0F172A;
             margin: 0 0 4px 0;
@@ -263,13 +485,17 @@ def inject_custom_css_zyh() -> None:
             align-items: center;
         }}
         .cs-pill {{
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
             font-size: 12px;
             font-weight: 500;
-            padding: 4px 10px;
+            padding: 5px 11px;
             border-radius: 999px;
-            border: 1px solid #CBD5E1;
-            background: #FFFFFF;
+            border: 1px solid rgba(15, 23, 42, 0.09);
+            background: rgba(255, 255, 255, 0.88);
             color: #334155;
+            backdrop-filter: blur(4px);
         }}
         .cs-pill-primary {{
             border-color: {accent_border};
@@ -277,35 +503,12 @@ def inject_custom_css_zyh() -> None:
             color: {accent_text};
             font-weight: 600;
         }}
-
-        /* 侧边栏简洁品牌块 */
-        .cs-brand {{
-            background: #FFFFFF;
-            border: 1px solid #E2E8F0;
-            border-top: 3px solid {accent};
-            border-radius: 10px;
-            padding: 12px 14px;
-            margin-bottom: 12px;
-            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
-        }}
-        .cs-brand-kicker {{
-            font-size: 11px;
-            font-weight: 600;
-            color: {accent};
-            margin-bottom: 2px;
-        }}
-        .cs-brand-name {{
-            font-family: 'Segoe UI', 'Microsoft YaHei', sans-serif;
-            font-size: 18px;
-            font-weight: 800;
-            letter-spacing: 0.02em;
-            color: #0F172A;
-            line-height: 1.2;
-        }}
-        .cs-brand-tag {{
-            font-size: 12px;
-            color: #475569;
-            margin-top: 3px;
+        .cs-pill-dot {{
+            width: 6px;
+            height: 6px;
+            border-radius: 999px;
+            background: {accent};
+            display: inline-block;
         }}
         </style>
         """
@@ -313,13 +516,52 @@ def inject_custom_css_zyh() -> None:
 
 
 def render_sidebar_brand_zyh() -> None:
-    """渲染侧边栏顶部简洁学术品牌卡。"""
+    """渲染侧边栏顶部几何矢量图标学术品牌卡。"""
     st.html(
         """
         <div class="cs-brand">
-            <div class="cs-brand-kicker">工科智能学习工作台</div>
-            <div class="cs-brand-name">CS-Planner</div>
-            <div class="cs-brand-tag">多源资源聚合 · 遗忘曲线动态规划</div>
+            <div class="cs-brand-mark" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <path d="M12 3L2 8.5L12 14L22 8.5L12 3Z" stroke="#FFFFFF" stroke-width="2" stroke-linejoin="round"/>
+                    <path d="M6 11V16.5C6 18.2 8.7 19.8 12 19.8C15.3 19.8 18 18.2 18 16.5V11" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round"/>
+                    <circle cx="20" cy="14" r="1.5" fill="#FFFFFF"/>
+                </svg>
+            </div>
+            <div>
+                <div class="cs-brand-name">CS-Planner</div>
+                <div class="cs-brand-tag">工科动态学习工作台</div>
+            </div>
+        </div>
+        """
+    )
+
+
+def render_sidebar_section_label_zyh(text: str) -> None:
+    """渲染侧边栏轻量分组标题，替代视觉沉重的分割线。"""
+    st.html(f'<div class="cs-side-label">{escape(text)}</div>')
+
+
+def render_sidebar_footer_zyh(all_ready: bool, db_connected: bool) -> None:
+    """渲染侧边栏底部极简引擎运行状态卡。"""
+    if all_ready:
+        dot_color = "#10B981"
+        status_txt = "本地数据与引擎就绪"
+    elif db_connected:
+        dot_color = "#2563EB"
+        status_txt = "本地数据库已连接"
+    else:
+        dot_color = "#F59E0B"
+        status_txt = "离线演示模式"
+
+    st.html(
+        f"""
+        <div class="cs-side-footer">
+            <div class="cs-status-row">
+                <span class="cs-status-dot" style="background:{dot_color};box-shadow:0 0 0 3px {dot_color}26;"></span>
+                <span>{escape(status_txt)}</span>
+            </div>
+            <div class="cs-side-meta">遗忘曲线 · 拓扑排程 · AI 助学</div>
+            <div class="cs-side-meta">v1.1 · 赵殷昊 / 李政</div>
         </div>
         """
     )
@@ -439,7 +681,8 @@ def render_page_header_zyh(
         parts = []
         for idx, (label, _, _) in enumerate(badges):
             cls = "cs-pill cs-pill-primary" if idx == 0 else "cs-pill"
-            parts.append(f'<span class="{cls}">{escape(label)}</span>')
+            dot_html = '<span class="cs-pill-dot"></span>' if idx == 0 else ""
+            parts.append(f'<span class="{cls}">{dot_html}{escape(label)}</span>')
         pills_html = f'<div class="cs-pills">{"".join(parts)}</div>'
 
     st.html(

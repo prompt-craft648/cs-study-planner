@@ -183,14 +183,13 @@ def render_quiz_result_panel_zyh(result_pack: dict[str, Any]) -> None:
             st.write(q["explanation"])
 
 
-@st.fragment
-def render_wrong_history_fragment_zyh(
+def render_wrong_history_body_zyh(
     subject: str,
     node_names: list[str],
     quiz_history: list[dict[str, Any]],
     db_connected: bool,
 ) -> None:
-    """局部刷新片段：错题本按知识点与仅看错题筛选仅局部刷新，不牵连整页重绘。"""
+    """渲染历史测验与错题本筛选、只刷历史错题入口与 AI 逐题深度剖析面板。"""
     latest_history = load_quiz_history_zyh(subject=subject) if db_connected else quiz_history
     if not latest_history:
         st.caption("当前学科暂无历史测验记录，完成首次自测后将自动归档在此。")
@@ -231,7 +230,7 @@ def render_wrong_history_fragment_zyh(
             }
             st.session_state["last_wrong_drill_result"] = None
             st.session_state["pending_quiz_view"] = "在线自测"
-            st.rerun(scope="app")
+            st.rerun()
     if not filtered_history:
         st.info("当前筛选条件下暂无符合的测验记录。", icon=":material/filter_list_off:")
         return
@@ -303,27 +302,17 @@ def render_wrong_history_fragment_zyh(
                 ):
                     st.session_state["pending_quiz_node"] = rec_node
                     st.session_state["pending_quiz_view"] = "在线自测"
-                    st.rerun(scope="app")
+                    st.rerun()
 
 
-def render_quiz_page_zyh(
+@st.fragment
+def render_quiz_workspace_fragment_zyh(
     subject: str,
     nodes: list[dict[str, Any]],
     quiz_history: list[dict[str, Any]],
     db_connected: bool = False,
 ) -> None:
-    """渲染知识点在线自测、AI 动态命题、SM-2 复习联动与可筛选错题本页面。"""
-    node_count = len(nodes)
-    render_page_header_zyh(
-        title=f"AI 刷题与错题本 · {subject}",
-        subtitle=f"当前学科共 {node_count} 个知识点，均配套精选专业题库；交卷后自动更新复习间隔与学习日程",
-        icon=":material/quiz:",
-        badges=[
-            ("自动更新复习计划", ":material/sync:", "blue"),
-            ("错题自动归档" if db_connected else "离线演示", ":material/history_edu:", "green" if db_connected else "orange"),
-        ],
-    )
-
+    """局部刷新工作区：刷题视图切换、知识点切换、AI 出题、错题回炉与剖析均在局部秒级完成。"""
     node_names = [n.get("name", "") for n in nodes] or ["默认知识点"]
     # 支持从看板或错题本「重新练习」跳转时自动选中目标知识点并一步切回在线自测
     pending_node = st.session_state.pop("pending_quiz_node", None)
@@ -449,6 +438,8 @@ def render_quiz_page_zyh(
                                         format_plan_reason_zyh(a) for a in (replan_res.get("adjustments") or [])
                                     ]
                     st.session_state["last_wrong_drill_result"] = drill_res_pack
+                    if rate >= 1.0:
+                        st.balloons()
 
             if st.session_state.get("last_wrong_drill_result"):
                 render_quiz_result_panel_zyh(st.session_state["last_wrong_drill_result"])
@@ -482,6 +473,19 @@ def render_quiz_page_zyh(
                         st.session_state["last_quiz_results"].pop(quiz_cache_key, None)
                         ver_map = st.session_state.setdefault("quiz_gen_version", {})
                         ver_map[quiz_cache_key] = int(ver_map.get(quiz_cache_key, 0)) + 1
+
+            if selected_node:
+                n_status = str(selected_node.get("status", "pending"))
+                st_color = {"mastered": "green", "weak": "red", "learning": "blue"}.get(n_status, "gray")
+                ef_val = round(float(selected_node.get("ef", 2.5)), 2)
+                next_rev = selected_node.get("next_review_date") or "尚未开始"
+                last_pct = int(round(float(selected_node.get("last_score", 0)) * 100))
+                score_txt = f"{last_pct}%" if selected_node.get("last_reviewed_at") else "待首测"
+                with st.container(horizontal=True, vertical_alignment="center"):
+                    st.badge(f"当前状态：{format_node_status_zyh(n_status)}", color=st_color)
+                    st.badge(f"上次正确率：{score_txt}", color="gray")
+                    st.badge(f"熟练度 EF：{ef_val:.2f}", color="gray")
+                    st.badge(f"下次复习：{next_rev}", color="gray")
 
             if quiz_cache_key in st.session_state["generated_quizzes"]:
                 pack = st.session_state["generated_quizzes"][quiz_cache_key]
@@ -556,6 +560,7 @@ def render_quiz_page_zyh(
                     "replan_adjs": [],
                 }
 
+                mastered_changed = False
                 if db_connected and selected_node and isinstance(selected_node.get("id"), int):
                     feedback = apply_quiz_and_update_zyh(
                         selected_node["id"], rate, total, correct, wrong_details
@@ -563,6 +568,10 @@ def render_quiz_page_zyh(
                     result_pack["before"] = feedback.get("before") or {}
                     result_pack["after"] = feedback.get("after") or {}
                     result_pack["hint"] = feedback.get("trigger_hint", "")
+                    mastered_changed = (
+                        (result_pack["before"].get("status") == "mastered")
+                        != (result_pack["after"].get("status") == "mastered")
+                    )
 
                     if result_pack["after"]:
                         daily_hrs = float(st.session_state.get("daily_hours", 2.0))
@@ -578,9 +587,33 @@ def render_quiz_page_zyh(
                             result_pack["replan_adjs"] = adjs
 
                 st.session_state["last_quiz_results"][quiz_cache_key] = result_pack
+                if rate >= 1.0:
+                    st.balloons()
+                if mastered_changed:
+                    st.rerun(scope="app")
 
         if quiz_cache_key in st.session_state["last_quiz_results"]:
             render_quiz_result_panel_zyh(st.session_state["last_quiz_results"][quiz_cache_key])
 
     else:
-        render_wrong_history_fragment_zyh(subject, node_names, quiz_history, db_connected)
+        render_wrong_history_body_zyh(subject, node_names, quiz_history, db_connected)
+
+
+def render_quiz_page_zyh(
+    subject: str,
+    nodes: list[dict[str, Any]],
+    quiz_history: list[dict[str, Any]],
+    db_connected: bool = False,
+) -> None:
+    """渲染知识点在线自测、AI 动态命题、SM-2 复习联动与可筛选错题本页面。"""
+    node_count = len(nodes)
+    render_page_header_zyh(
+        title=f"AI 刷题与错题本 · {subject}",
+        subtitle=f"当前学科共 {node_count} 个知识点，均配套精选专业题库；交卷后自动更新复习间隔与学习日程",
+        icon=":material/quiz:",
+        badges=[
+            ("自动更新复习计划", ":material/sync:", "blue"),
+            ("错题自动归档" if db_connected else "离线演示", ":material/history_edu:", "green" if db_connected else "orange"),
+        ],
+    )
+    render_quiz_workspace_fragment_zyh(subject, nodes, quiz_history, db_connected=db_connected)

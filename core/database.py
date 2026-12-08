@@ -42,13 +42,14 @@ CREATE INDEX IF NOT EXISTS idx_quiz_node_created ON quiz_records(node_id, create
 
 
 def connect_lz(db_path=DEFAULT_DB):
-    """建立启用外键的连接；调用方负责关闭。"""
+    """建立启用外键与忙等待的连接；调用方负责关闭。"""
     path = os.fspath(db_path)
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-    connection = sqlite3.connect(path, timeout=5)
+    connection = sqlite3.connect(path, timeout=10)
     connection.row_factory = sqlite3.Row
     connection.execute('PRAGMA foreign_keys=ON')
     connection.execute('PRAGMA busy_timeout=5000')
+    connection.execute('PRAGMA temp_store=MEMORY')
     return connection
 
 
@@ -99,6 +100,8 @@ def save_resources_lz(resources, db_path=DEFAULT_DB):
         connection = connect_lz(db_path)
         count = 0
         with connection:
+            # 显式获取写锁，避免并发线程先读后写升级锁时触发 SQLITE_BUSY 死锁。
+            connection.execute('BEGIN IMMEDIATE')
             for item in resources:
                 if not isinstance(item, dict):
                     continue
@@ -138,7 +141,7 @@ def save_resources_lz(resources, db_path=DEFAULT_DB):
 
 
 def get_resources_lz(subject='', status='', keyword='', db_path=DEFAULT_DB):
-    """按学科、状态及标题或简介关键词筛选，质量分从高到低返回。"""
+    """按学科、状态及标题、简介或标签关键词筛选，质量分从高到低返回。"""
     connection = None
     try:
         clauses, parameters = [], []
@@ -147,8 +150,8 @@ def get_resources_lz(subject='', status='', keyword='', db_path=DEFAULT_DB):
                 clauses.append(f'{column}=?')
                 parameters.append(value)
         if keyword:
-            clauses.append('(title LIKE ? OR description LIKE ?)')
-            parameters.extend([f'%{keyword}%', f'%{keyword}%'])
+            clauses.append('(title LIKE ? OR description LIKE ? OR tags LIKE ?)')
+            parameters.extend([f'%{keyword}%', f'%{keyword}%', f'%{keyword}%'])
         query = 'SELECT * FROM resources'
         if clauses:
             query += ' WHERE ' + ' AND '.join(clauses)
@@ -157,6 +160,36 @@ def get_resources_lz(subject='', status='', keyword='', db_path=DEFAULT_DB):
             query + ' ORDER BY quality_score DESC, id ASC', parameters)]
     except (sqlite3.Error, OSError, TypeError, ValueError):
         return []
+    finally:
+        if connection is not None:
+            connection.close()
+
+
+def get_resources_by_urls_lz(urls, db_path=DEFAULT_DB):
+    """按 URL 集合精准批量回查已入库资源，避免实时采集后整表扫描。"""
+    connection = None
+    try:
+        if not isinstance(urls, (list, tuple, set)):
+            return {}
+        clean = list(dict.fromkeys(url for url in urls if isinstance(url, str) and url.strip()))
+        if not clean:
+            return {}
+        connection = connect_lz(db_path)
+        result = {}
+        # 分块查询避免超出 SQLite 参数数量上限。
+        for start in range(0, len(clean), 200):
+            batch = clean[start:start + 200]
+            placeholders = ','.join('?' for _ in batch)
+            rows = connection.execute(
+                f'SELECT * FROM resources WHERE url IN ({placeholders})',
+                batch,
+            )
+            for row in rows:
+                decoded = decode_row_lz(row, ('tags',))
+                result[decoded['url']] = decoded
+        return result
+    except (sqlite3.Error, OSError, TypeError, ValueError):
+        return {}
     finally:
         if connection is not None:
             connection.close()
@@ -189,6 +222,7 @@ def save_knowledge_nodes_lz(subject, nodes, db_path=DEFAULT_DB):
         connection = connect_lz(db_path)
         ids = []
         with connection:
+            connection.execute('BEGIN IMMEDIATE')
             for item in nodes:
                 if not isinstance(item, dict) or not isinstance(item.get('name'), str) or not item['name'].strip():
                     continue
@@ -289,7 +323,7 @@ def get_quiz_history_lz(subject='', node_id=None, db_path=DEFAULT_DB):
         if node_id is not None:
             clauses.append('q.node_id=?')
             parameters.append(node_id)
-        query = ('SELECT q.*, n.name AS node_name FROM quiz_records q '
+        query = ('SELECT q.*, n.name AS node_name, n.subject AS subject FROM quiz_records q '
                  'JOIN knowledge_nodes n ON n.id=q.node_id')
         if clauses:
             query += ' WHERE ' + ' AND '.join(clauses)
@@ -582,17 +616,31 @@ def import_backup_json_lz(payload, db_path=DEFAULT_DB):
 
 def get_db_overview_lz(db_path=DEFAULT_DB):
     """读取数据库体积和四表计数；不存在时不创建文件。"""
-    result = dict(exists=False, size_kb=0.0, subjects=0, resources=0, knowledge_nodes=0, daily_tasks=0, quiz_records=0)
+    result = {
+        'exists': False,
+        'size_kb': 0.0,
+        'subjects': 0,
+        'resources': 0,
+        'knowledge_nodes': 0,
+        'daily_tasks': 0,
+        'quiz_records': 0,
+    }
     connection = None
     try:
         if not os.path.isfile(db_path):
             return result
-        result.update(exists=True, size_kb=round(os.path.getsize(db_path)/1024, 2))
+        result['exists'] = True
+        result['size_kb'] = round(os.path.getsize(db_path) / 1024, 2)
         connection = connect_lz(db_path)
         with connection:
             connection.execute('BEGIN')
-            counts = {table: connection.execute(f'SELECT COUNT(*) FROM {table}').fetchone()[0] for table in ('resources','knowledge_nodes','daily_tasks','quiz_records')}
-            counts['subjects'] = connection.execute('SELECT COUNT(DISTINCT subject) FROM knowledge_nodes').fetchone()[0]
+            counts = {
+                table: connection.execute(f'SELECT COUNT(*) FROM {table}').fetchone()[0]
+                for table in ('resources', 'knowledge_nodes', 'daily_tasks', 'quiz_records')
+            }
+            counts['subjects'] = connection.execute(
+                'SELECT COUNT(DISTINCT subject) FROM knowledge_nodes'
+            ).fetchone()[0]
         result.update(counts)
     except (sqlite3.Error, OSError, TypeError, ValueError):
         pass
@@ -603,8 +651,22 @@ def get_db_overview_lz(db_path=DEFAULT_DB):
 
 
 def get_global_study_stats_lz(today='', db_path=DEFAULT_DB):
-    """按一致性快照聚合全部学科；活跃日以测验日期和已完成任务计划日近似统计。"""
-    result = dict(subject_count=0,total_nodes=0,total_mastered=0,total_weak=0,global_mastery_pct=0.0,total_done_tasks=0,total_tasks=0,total_done_hours=0.0,total_quizzes=0,total_wrongs=0,active_days=0,streak_days=0,per_subject=[])
+    """按单事务一致性快照聚合全部学科；活跃日以测验日和已完成任务计划日统计。"""
+    result = {
+        'subject_count': 0,
+        'total_nodes': 0,
+        'total_mastered': 0,
+        'total_weak': 0,
+        'global_mastery_pct': 0.0,
+        'total_done_tasks': 0,
+        'total_tasks': 0,
+        'total_done_hours': 0.0,
+        'total_quizzes': 0,
+        'total_wrongs': 0,
+        'active_days': 0,
+        'streak_days': 0,
+        'per_subject': [],
+    }
     connection = None
     try:
         current = date.fromisoformat(today) if today else date.today()
@@ -613,34 +675,79 @@ def get_global_study_stats_lz(today='', db_path=DEFAULT_DB):
         connection = connect_lz(db_path)
         with connection:
             connection.execute('BEGIN')
-            nodes = [decode_row_lz(row, ('prerequisites',)) for row in connection.execute('SELECT * FROM knowledge_nodes ORDER BY subject,id')]
+            nodes = [
+                decode_row_lz(row, ('prerequisites',))
+                for row in connection.execute('SELECT * FROM knowledge_nodes ORDER BY subject, id')
+            ]
             tasks = [dict(row) for row in connection.execute('SELECT * FROM daily_tasks')]
-            quizzes = [decode_row_lz(row, ('wrong_details',)) for row in connection.execute('SELECT * FROM quiz_records')]
-        from .forgetting import get_due_review_nodes_lz
-        due = {row['id'] for row in get_due_review_nodes_lz(today=current.isoformat(), db_path=db_path)}
+            quizzes = [
+                decode_row_lz(row, ('wrong_details',))
+                for row in connection.execute('SELECT * FROM quiz_records')
+            ]
+        from .forgetting import compute_node_retention_lz
+
+        due = set()
+        for node in nodes:
+            evaluated = compute_node_retention_lz(node, current)
+            if evaluated is not None and (evaluated[0] < 70 or evaluated[1]):
+                due.add(node['id'])
+
         for subject in sorted({node['subject'] for node in nodes}):
-            selected = [n for n in nodes if n['subject']==subject]
+            selected = [n for n in nodes if n['subject'] == subject]
             ids = {n['id'] for n in selected}
-            sq = [q for q in quizzes if q['node_id'] in ids]
-            st = [t for t in tasks if t['subject']==subject]
-            done = [t for t in st if t['completed']]
-            mastered = sum(n['status']=='mastered' for n in selected)
-            result['per_subject'].append(dict(subject=subject,node_count=len(selected),mastered_count=mastered,weak_count=sum(n['status']=='weak' for n in selected),due_count=sum(n['id'] in due for n in selected),mastery_pct=round(mastered/len(selected)*100,1),coverage_pct=round(sum(n['status']!='pending' for n in selected)/len(selected)*100,1),avg_ef=round(sum(n['ef'] for n in selected)/len(selected),2),avg_quiz_pct=round(sum(q['score_rate'] for q in sq)/len(sq)*100,1) if sq else 0.0,quiz_count=len(sq),wrong_count=sum(len(q['wrong_details']) for q in sq),done_tasks=len(done),total_tasks=len(st),done_hours=round(sum(t['allocated_hours'] for t in done),2)))
+            subj_quizzes = [q for q in quizzes if q['node_id'] in ids]
+            subj_tasks = [t for t in tasks if t['subject'] == subject]
+            done = [t for t in subj_tasks if t['completed']]
+            mastered = sum(n['status'] == 'mastered' for n in selected)
+            result['per_subject'].append({
+                'subject': subject,
+                'node_count': len(selected),
+                'mastered_count': mastered,
+                'weak_count': sum(n['status'] == 'weak' for n in selected),
+                'due_count': sum(n['id'] in due for n in selected),
+                'mastery_pct': round(mastered / len(selected) * 100, 1),
+                'coverage_pct': round(sum(n['status'] != 'pending' for n in selected) / len(selected) * 100, 1),
+                'avg_ef': round(sum(n['ef'] for n in selected) / len(selected), 2),
+                'avg_quiz_pct': round(sum(q['score_rate'] for q in subj_quizzes) / len(subj_quizzes) * 100, 1)
+                if subj_quizzes else 0.0,
+                'quiz_count': len(subj_quizzes),
+                'wrong_count': sum(len(q['wrong_details']) for q in subj_quizzes),
+                'done_tasks': len(done),
+                'total_tasks': len(subj_tasks),
+                'done_hours': round(sum(t['allocated_hours'] for t in done), 2),
+            })
+
         active = set()
-        for stamp in [q['created_at'] for q in quizzes]+[t['plan_date'] for t in tasks if t['completed']]:
+        stamps = [q['created_at'] for q in quizzes] + [t['plan_date'] for t in tasks if t['completed']]
+        for stamp in stamps:
             try:
                 day = datetime.fromisoformat(stamp).date()
                 if day <= current:
                     active.add(day)
             except (ValueError, TypeError):
                 continue
-        cursor = current if current in active else current-timedelta(days=1)
+
+        cursor = current if current in active else current - timedelta(days=1)
         streak = 0
         while cursor in active:
             streak += 1
             cursor -= timedelta(days=1)
-        result.update(subject_count=len(result['per_subject']),total_nodes=len(nodes),total_mastered=sum(n['status']=='mastered' for n in nodes),total_weak=sum(n['status']=='weak' for n in nodes),total_done_tasks=sum(bool(t['completed']) for t in tasks),total_tasks=len(tasks),total_done_hours=round(sum(t['allocated_hours'] for t in tasks if t['completed']),2),total_quizzes=len(quizzes),total_wrongs=sum(len(q['wrong_details']) for q in quizzes),active_days=len(active),streak_days=streak)
-        result['global_mastery_pct'] = round(result['total_mastered']/len(nodes)*100,1) if nodes else 0.0
+
+        total_mastered = sum(n['status'] == 'mastered' for n in nodes)
+        result.update({
+            'subject_count': len(result['per_subject']),
+            'total_nodes': len(nodes),
+            'total_mastered': total_mastered,
+            'total_weak': sum(n['status'] == 'weak' for n in nodes),
+            'global_mastery_pct': round(total_mastered / len(nodes) * 100, 1) if nodes else 0.0,
+            'total_done_tasks': sum(bool(t['completed']) for t in tasks),
+            'total_tasks': len(tasks),
+            'total_done_hours': round(sum(t['allocated_hours'] for t in tasks if t['completed']), 2),
+            'total_quizzes': len(quizzes),
+            'total_wrongs': sum(len(q['wrong_details']) for q in quizzes),
+            'active_days': len(active),
+            'streak_days': streak,
+        })
         return result
     except (sqlite3.Error, OSError, TypeError, ValueError, OverflowError):
         return result

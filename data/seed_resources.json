@@ -312,15 +312,17 @@
     "url": "https://gaia.cs.umass.edu/kurose_ross/",
     "source": "curated",
     "subject": "计算机网络",
-    "description": "作者提供的网络课程讲义、动画和实验入口。",
+    "description": "《计算机网络：自顶向下方法》配套讲义、交互动画与实验，覆盖网络分层、TCP 拥塞控制与 HTTP/DNS 协议。",
     "stars": 0,
     "language": "English",
     "difficulty": "beginner",
     "tags": [
       "tutorial",
-      "guide"
+      "guide",
+      "协议栈",
+      "HTTP"
     ],
-    "quality_score": 90,
+    "quality_score": 95,
     "status": "todo",
     "notes": "人工精选静态导航；stars 非实时统计，quality_score 为预置评分。"
   },
@@ -329,15 +331,17 @@
     "url": "https://github.com/systemsapproach/book",
     "source": "curated",
     "subject": "计算机网络",
-    "description": "开放计算机网络教材，按系统视角介绍协议与网络。",
+    "description": "开放获取计算机网络教材，系统讲解数据链路、IP 寻址路由转发、TCP 可靠传输与网络安全机制。",
     "stars": 0,
     "language": "English",
     "difficulty": "beginner",
     "tags": [
       "tutorial",
-      "guide"
+      "guide",
+      "IP路由",
+      "TCP"
     ],
-    "quality_score": 90,
+    "quality_score": 93,
     "status": "todo",
     "notes": "人工精选静态导航；stars 非实时统计，quality_score 为预置评分。"
   },
@@ -346,15 +350,16 @@
     "url": "https://beej.us/guide/bgnet/",
     "source": "curated",
     "subject": "计算机网络",
-    "description": "使用 C 套接字学习网络编程。",
+    "description": "经典 Socket 套接字网络编程实战教程，涵盖字节序、TCP/UDP 通信与并发 I/O 模型。",
     "stars": 0,
     "language": "English",
     "difficulty": "intermediate",
     "tags": [
       "project",
-      "practice"
+      "practice",
+      "Socket"
     ],
-    "quality_score": 90,
+    "quality_score": 94,
     "status": "todo",
     "notes": "人工精选静态导航；stars 非实时统计，quality_score 为预置评分。"
   },
@@ -363,15 +368,16 @@
     "url": "https://github.com/mininet/mininet",
     "source": "curated",
     "subject": "计算机网络",
-    "description": "通过网络模拟环境练习软件定义网络。",
+    "description": "基于轻量级虚拟主机的网络拓扑与路由转发仿真实验平台，支持自定义 Python 拓扑脚本。",
     "stars": 0,
-    "language": "English",
+    "language": "Python",
     "difficulty": "advanced",
     "tags": [
       "project",
-      "practice"
+      "practice",
+      "路由转发"
     ],
-    "quality_score": 90,
+    "quality_score": 91,
     "status": "todo",
     "notes": "人工精选静态导航；stars 非实时统计，quality_score 为预置评分。"
   },
@@ -380,13 +386,15 @@
     "url": "https://github.com/wireshark/wireshark",
     "source": "curated",
     "subject": "计算机网络",
-    "description": "学习网络协议解析和抓包工具实现。",
+    "description": "业界标准抓包工具源码，适合深入研究 ARP、TCP/TLS 握手与各类应用层协议解析器实现。",
     "stars": 0,
-    "language": "English",
+    "language": "C",
     "difficulty": "advanced",
     "tags": [
       "project",
-      "practice"
+      "practice",
+      "抓包",
+      "HTTPS"
     ],
     "quality_score": 90,
     "status": "todo",
@@ -397,15 +405,17 @@
     "url": "https://www.wireshark.org/docs/wsug_html_chunked/",
     "source": "curated",
     "subject": "计算机网络",
-    "description": "官方抓包和协议分析操作文档。",
+    "description": "官方抓包过滤与协议分析实战手册，配合实验直观观察三次握手、ARP 解析与 DNS 报文。",
     "stars": 0,
     "language": "English",
     "difficulty": "intermediate",
     "tags": [
       "project",
-      "practice"
+      "practice",
+      "DNS",
+      "ARP"
     ],
-    "quality_score": 90,
+    "quality_score": 92,
     "status": "todo",
     "notes": "人工精选静态导航；stars 非实时统计，quality_score 为预置评分。"
   },
@@ -414,15 +424,17 @@
     "url": "https://pages.cs.wisc.edu/~remzi/OSTEP/",
     "source": "curated",
     "subject": "操作系统",
-    "description": "虚拟化、并发和持久化的开放操作系统教材。",
+    "description": "《操作系统导论》免费开放教材，围绕进程调度、虚拟内存、并发同步与文件系统三部曲深入剖析。",
     "stars": 0,
     "language": "English",
     "difficulty": "beginner",
     "tags": [
       "tutorial",
-      "guide"
+      "guide",
+      "虚拟内存",
+      "进程调度"
     ],
-    "quality_score": 90,
+    "quality_score": 96,
     "status": "todo",
     "notes": "人工精选静态导航；stars 非实时统计，quality_score 为预置评分。"
   },
@@ -431,15 +443,17 @@
     "url": "https://github.com/remzi-arpacidusseau/ostep-homework",
     "source": "curated",
     "subject": "操作系统",
-    "description": "教材配套模拟器与练习。",
+    "description": "OSTEP 官方 Python 模拟器与课后实验，可亲手验证 CPU 调度算法、页表置换与信号量同步。",
     "stars": 0,
-    "language": "English",
+    "language": "Python",
     "difficulty": "beginner",
     "tags": [
       "tutorial",
-      "guide"
+      "guide",
+      "CPU调度",
+      "并发同步"
     ],
-    "quality_score": 90,
+    "quality_score": 92,
     "status": "todo",
     "notes": "人工精选静态导航；stars 非实时统计，quality_score 为预置评分。"
   },
@@ -448,15 +462,17 @@
     "url": "https://github.com/remzi-arpacidusseau/ostep-projects",
     "source": "curated",
     "subject": "操作系统",
-    "description": "操作系统课程工程练习。",
+    "description": "涵盖 Unix Shell、系统调用、并发锁与简易文件系统的完整课程工程实验集。",
     "stars": 0,
-    "language": "English",
+    "language": "C",
     "difficulty": "intermediate",
     "tags": [
       "project",
-      "practice"
+      "practice",
+      "系统调用",
+      "文件系统"
     ],
-    "quality_score": 90,
+    "quality_score": 93,
     "status": "todo",
     "notes": "人工精选静态导航；stars 非实时统计，quality_score 为预置评分。"
   },
@@ -465,15 +481,17 @@
     "url": "https://github.com/mit-pdos/xv6-riscv",
     "source": "curated",
     "subject": "操作系统",
-    "description": "阅读教学操作系统内核并开展实验。",
+    "description": "MIT 6.S081 教学操作系统内核源码，结构精炼，完整呈现进程切换、页表虚拟内存与文件系统实现。",
     "stars": 0,
-    "language": "English",
+    "language": "C",
     "difficulty": "advanced",
     "tags": [
       "project",
-      "practice"
+      "practice",
+      "内核",
+      "虚拟内存"
     ],
-    "quality_score": 90,
+    "quality_score": 95,
     "status": "todo",
     "notes": "人工精选静态导航；stars 非实时统计，quality_score 为预置评分。"
   },
@@ -482,15 +500,17 @@
     "url": "https://os.phil-opp.com/",
     "source": "curated",
     "subject": "操作系统",
-    "description": "用 Rust 逐步构建小型操作系统。",
+    "description": "手把手用 Rust 从零构建内核，详解中断处理、分页内存管理、堆分配与异步任务调度。",
     "stars": 0,
     "language": "English",
     "difficulty": "intermediate",
     "tags": [
       "project",
-      "practice"
+      "practice",
+      "内存管理",
+      "内核"
     ],
-    "quality_score": 90,
+    "quality_score": 91,
     "status": "todo",
     "notes": "人工精选静态导航；stars 非实时统计，quality_score 为预置评分。"
   },
@@ -499,15 +519,17 @@
     "url": "https://github.com/rust-embedded/rust-raspberrypi-OS-tutorials",
     "source": "curated",
     "subject": "操作系统",
-    "description": "使用 Rust 编写嵌入式操作系统的实践。",
+    "description": "面向 ARM 硬件的嵌入式操作系统开发实战，涵盖引导启动、MMU 虚拟内存与外设驱动。",
     "stars": 0,
-    "language": "English",
+    "language": "Rust",
     "difficulty": "advanced",
     "tags": [
       "project",
-      "practice"
+      "practice",
+      "嵌入式",
+      "磁盘IO"
     ],
-    "quality_score": 90,
+    "quality_score": 89,
     "status": "todo",
     "notes": "人工精选静态导航；stars 非实时统计，quality_score 为预置评分。"
   },
@@ -516,15 +538,17 @@
     "url": "https://oi-wiki.org/",
     "source": "curated",
     "subject": "算法与竞赛",
-    "description": "算法与竞赛学习资源：OI Wiki 竞赛基础，用于系统学习与动手练习。",
+    "description": "系统完整的中文算法竞赛百科，涵盖二分、前缀和、DFS/BFS 搜索、动态规划与图论最短路模板。",
     "stars": 0,
-    "language": "中文/English",
+    "language": "中文",
     "difficulty": "beginner",
     "tags": [
       "tutorial",
-      "guide"
+      "guide",
+      "动态规划",
+      "图论"
     ],
-    "quality_score": 90,
+    "quality_score": 96,
     "status": "todo",
     "notes": "人工精选静态资源；评分为预置指标，stars 非实时值。"
   },
@@ -533,15 +557,17 @@
     "url": "https://programmercarl.com/",
     "source": "curated",
     "subject": "算法与竞赛",
-    "description": "算法与竞赛学习资源：代码随想录，用于系统学习与动手练习。",
+    "description": "按题型循序渐进的中文刷题攻略，精讲双指针、回溯搜索剪枝、贪心策略与背包动态规划。",
     "stars": 0,
-    "language": "中文/English",
+    "language": "中文",
     "difficulty": "beginner",
     "tags": [
       "tutorial",
-      "guide"
+      "guide",
+      "双指针",
+      "回溯"
     ],
-    "quality_score": 90,
+    "quality_score": 94,
     "status": "todo",
     "notes": "人工精选静态资源；评分为预置指标，stars 非实时值。"
   },
@@ -550,15 +576,17 @@
     "url": "https://github.com/EndlessCheng/codeforces-go",
     "source": "curated",
     "subject": "算法与竞赛",
-    "description": "算法与竞赛学习资源：灵茶山艾府算法模板，用于系统学习与动手练习。",
+    "description": "高质量竞赛级算法模板库与题单，深入覆盖二分边界、并查集、状态机 DP 与图论最小生成树。",
     "stars": 0,
-    "language": "中文/English",
+    "language": "中文",
     "difficulty": "advanced",
     "tags": [
       "project",
-      "practice"
+      "practice",
+      "并查集",
+      "动态规划"
     ],
-    "quality_score": 90,
+    "quality_score": 95,
     "status": "todo",
     "notes": "人工精选静态资源；评分为预置指标，stars 非实时值。"
   },
@@ -567,15 +595,17 @@
     "url": "https://github.com/cp-algorithms/cp-algorithms",
     "source": "curated",
     "subject": "算法与竞赛",
-    "description": "算法与竞赛学习资源：CP Algorithms 算法实现，用于系统学习与动手练习。",
+    "description": "经典英文算法竞赛教程库，提供严谨数学证明与图论最短路、拓扑排序、差分及数论代码实现。",
     "stars": 0,
-    "language": "中文/English",
+    "language": "English",
     "difficulty": "advanced",
     "tags": [
       "project",
-      "practice"
+      "practice",
+      "图论",
+      "最短路"
     ],
-    "quality_score": 90,
+    "quality_score": 92,
     "status": "todo",
     "notes": "人工精选静态资源；评分为预置指标，stars 非实时值。"
   },
@@ -584,15 +614,17 @@
     "url": "https://pytorch.org/tutorials/beginner/basics/intro.html",
     "source": "curated",
     "subject": "PyTorch深度学习",
-    "description": "PyTorch深度学习学习资源：PyTorch 官方基础教程，用于系统学习与动手练习。",
+    "description": "PyTorch 官方入门系列，手把手演示 Tensor 张量、Dataset 数据加载、Autograd 自动微分与训练循环。",
     "stars": 0,
-    "language": "中文/English",
+    "language": "English",
     "difficulty": "beginner",
     "tags": [
       "tutorial",
-      "guide"
+      "guide",
+      "Tensor",
+      "自动微分"
     ],
-    "quality_score": 90,
+    "quality_score": 96,
     "status": "todo",
     "notes": "人工精选静态资源；评分为预置指标，stars 非实时值。"
   },
@@ -601,15 +633,17 @@
     "url": "https://d2l.ai/",
     "source": "curated",
     "subject": "PyTorch深度学习",
-    "description": "PyTorch深度学习学习资源：动手学深度学习，用于系统学习与动手练习。",
+    "description": "交互式中文深度学习教材（PyTorch 版），涵盖神经网络构建、正则防过拟合与 Transformer 注意力机制。",
     "stars": 0,
-    "language": "中文/English",
+    "language": "中文",
     "difficulty": "beginner",
     "tags": [
       "tutorial",
-      "guide"
+      "guide",
+      "神经网络",
+      "Transformer"
     ],
-    "quality_score": 90,
+    "quality_score": 95,
     "status": "todo",
     "notes": "人工精选静态资源；评分为预置指标，stars 非实时值。"
   },
@@ -618,15 +652,17 @@
     "url": "https://huggingface.co/learn/nlp-course/chapter1/1",
     "source": "curated",
     "subject": "PyTorch深度学习",
-    "description": "PyTorch深度学习学习资源：Hugging Face NLP 课程，用于系统学习与动手练习。",
+    "description": "专注 Transformer 与预训练模型微调的免费实战课程，含完整 Tokenizer、数据集与部署案例。",
     "stars": 0,
     "language": "中文/English",
     "difficulty": "intermediate",
     "tags": [
       "project",
-      "practice"
+      "practice",
+      "Transformer",
+      "模型微调"
     ],
-    "quality_score": 90,
+    "quality_score": 94,
     "status": "todo",
     "notes": "人工精选静态资源；评分为预置指标，stars 非实时值。"
   },
@@ -635,15 +671,17 @@
     "url": "https://github.com/pytorch/examples",
     "source": "curated",
     "subject": "PyTorch深度学习",
-    "description": "PyTorch深度学习学习资源：PyTorch 官方示例项目，用于系统学习与动手练习。",
+    "description": "覆盖视觉分类、语言模型、分布式训练与 ONNX 推理部署的 PyTorch 工程参考实现合集。",
     "stars": 0,
-    "language": "中文/English",
+    "language": "Python",
     "difficulty": "advanced",
     "tags": [
       "project",
-      "practice"
+      "practice",
+      "训练循环",
+      "部署"
     ],
-    "quality_score": 90,
+    "quality_score": 91,
     "status": "todo",
     "notes": "人工精选静态资源；评分为预置指标，stars 非实时值。"
   },
@@ -652,15 +690,17 @@
     "url": "https://linuxtools-rst.readthedocs.io/zh-cn/latest/",
     "source": "curated",
     "subject": "Linux与Docker",
-    "description": "Linux与Docker学习资源：Linux 工具快速教程，用于系统学习与动手练习。",
+    "description": "面向开发与运维的中文速查手册，系统梳理 Linux 目录权限、grep/sed/awk 文本三剑客与进程排错。",
     "stars": 0,
-    "language": "中文/English",
+    "language": "中文",
     "difficulty": "beginner",
     "tags": [
       "tutorial",
-      "guide"
+      "guide",
+      "权限管理",
+      "三剑客"
     ],
-    "quality_score": 90,
+    "quality_score": 93,
     "status": "todo",
     "notes": "人工精选静态资源；评分为预置指标，stars 非实时值。"
   },
@@ -669,15 +709,17 @@
     "url": "https://docs.docker.com/get-started/",
     "source": "curated",
     "subject": "Linux与Docker",
-    "description": "Linux与Docker学习资源：Docker 官方入门，用于系统学习与动手练习。",
+    "description": "Docker 官方交互式入门指南，覆盖容器镜像分层、Dockerfile 编写、数据卷持久化与多容器网络。",
     "stars": 0,
-    "language": "中文/English",
+    "language": "English",
     "difficulty": "beginner",
     "tags": [
       "tutorial",
-      "guide"
+      "guide",
+      "Docker镜像",
+      "Dockerfile"
     ],
-    "quality_score": 90,
+    "quality_score": 95,
     "status": "todo",
     "notes": "人工精选静态资源；评分为预置指标，stars 非实时值。"
   },
@@ -686,15 +728,17 @@
     "url": "https://missing.csail.mit.edu/",
     "source": "curated",
     "subject": "Linux与Docker",
-    "description": "Linux与Docker学习资源：MIT Missing Semester 工具实践，用于系统学习与动手练习。",
+    "description": "MIT 计算机缺失的一课，精讲 Shell 脚本自动化、管道流、Git 工作流与服务器调试排错技巧。",
     "stars": 0,
     "language": "中文/English",
     "difficulty": "intermediate",
     "tags": [
       "project",
-      "practice"
+      "practice",
+      "Shell脚本",
+      "网络排错"
     ],
-    "quality_score": 90,
+    "quality_score": 96,
     "status": "todo",
     "notes": "人工精选静态资源；评分为预置指标，stars 非实时值。"
   },
@@ -703,15 +747,17 @@
     "url": "https://github.com/docker/awesome-compose",
     "source": "curated",
     "subject": "Linux与Docker",
-    "description": "Linux与Docker学习资源：Docker Compose 应用样例，用于系统学习与动手练习。",
+    "description": "官方维护的多容器 Compose 编排模板库，提供 Web、数据库与反向代理的一键容器化部署实战。",
     "stars": 0,
-    "language": "中文/English",
+    "language": "YAML",
     "difficulty": "advanced",
     "tags": [
       "project",
-      "practice"
+      "practice",
+      "Compose",
+      "容器编排"
     ],
-    "quality_score": 90,
+    "quality_score": 92,
     "status": "todo",
     "notes": "人工精选静态资源；评分为预置指标，stars 非实时值。"
   }

@@ -83,40 +83,63 @@ def calc_retention_curve_lz(ef, interval_days, days_ahead=14):
             for day in range(days_ahead + 1)]
 
 
+def compute_node_retention_lz(node, current):
+    """按指定日期计算单节点记忆保留率及是否到期；未学或日期无效返回 None。"""
+    if not isinstance(node, dict) or node.get('status') == 'pending' or not node.get('last_reviewed_at'):
+        return None
+    try:
+        reviewed = datetime.fromisoformat(node['last_reviewed_at']).date()
+        days = max(0, (current - reviewed).days)
+        stability = max(1.3, float(node['ef'])) * max(1, int(node['interval_days']))
+        retention = round(100 * math.exp(-days / stability), 2)
+        next_date = node.get('next_review_date')
+        expired = bool(next_date and date.fromisoformat(next_date) <= current)
+        return retention, expired
+    except (ValueError, TypeError, OverflowError, KeyError):
+        return None
+
+
 def get_due_review_nodes_lz(subject='', today='', db_path=DEFAULT_DB):
     """筛出已学且保留率低于 70% 或已到复习日的节点，最紧急者优先。"""
     try:
         current = parse_today_lz(today)
         due = []
         for node in get_knowledge_nodes_lz(subject, db_path):
-            if node['status'] == 'pending' or not node['last_reviewed_at']:
+            evaluated = compute_node_retention_lz(node, current)
+            if evaluated is None:
                 continue
-            try:
-                reviewed = datetime.fromisoformat(node['last_reviewed_at']).date()
-                days = max(0, (current - reviewed).days)
-                stability = max(1.3, node['ef']) * max(1, node['interval_days'])
-                retention = round(100 * math.exp(-days / stability), 2)
-                expired = bool(node['next_review_date'] and date.fromisoformat(node['next_review_date']) <= current)
-                if retention < 70 or expired:
-                    due.append(dict(node, current_retention=retention))
-            except (ValueError, TypeError, OverflowError):
-                continue
+            retention, expired = evaluated
+            if retention < 70 or expired:
+                due.append(dict(node, current_retention=retention))
         return sorted(due, key=lambda item: (item['current_retention'], item['next_review_date']))
     except (ValueError, TypeError):
         return []
 
 
 def get_review_forecast_lz(subject='', days=7, today='', db_path=DEFAULT_DB):
-    """预测未来连续日期的复习积压量，假设期间没有复习，故到期节点可能连续出现。"""
+    """单次查库预测未来连续日期的复习积压量（假设期间未复习，避免 N+1 查询）。"""
     try:
         if type(days) is not int or not 1 <= days <= 30:
             return []
         start = parse_today_lz(today)
+        nodes = get_knowledge_nodes_lz(subject, db_path)
         result = []
         for offset in range(days):
-            stamp = (start+timedelta(days=offset)).isoformat()
-            due = get_due_review_nodes_lz(subject,stamp,db_path)
-            result.append({'date':stamp,'due_count':len(due),'nodes':[node['name'] for node in due]})
+            target_day = start + timedelta(days=offset)
+            due = []
+            for node in nodes:
+                evaluated = compute_node_retention_lz(node, target_day)
+                if evaluated is None:
+                    continue
+                retention, expired = evaluated
+                if retention < 70 or expired:
+                    due.append((retention, node.get('next_review_date', ''), node['name']))
+            due.sort(key=lambda pair: (pair[0], pair[1]))
+            result.append({
+                'date': target_day.isoformat(),
+                'due_count': len(due),
+                'nodes': [pair[2] for pair in due],
+            })
         return result
-    except (ValueError,TypeError,OverflowError):
+    except (ValueError, TypeError, OverflowError):
         return []

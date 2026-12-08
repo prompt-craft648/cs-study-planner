@@ -168,7 +168,8 @@ def main_lz():
         test_optimizations_lz(db_path)
         test_m4_lz(db_path)
         test_m5_lz(db_path)
-    print('M1/M2/M3/M4/M5 全量自测通过。')
+        test_m6_perf_and_quality_lz(db_path)
+    print('M1/M2/M3/M4/M5/M6 全量自测通过。')
 
 
 def test_fetcher_lz(db_path):
@@ -464,6 +465,67 @@ def test_m5_lz(db_path):
     assert fetcher.recommend_resources_lz(node_id,db_path=db_path)['items'][0]['url']==match['url']
     db.update_resource_note_lz(match['id'],'done','',db_path)
     assert fetcher.recommend_resources_lz(node_id,db_path=db_path)['items'][0]['url'].endswith('m5-generic')
+
+
+def test_m6_perf_and_quality_lz(db_path):
+    """验证单查库预测、单事务快照、按 URL 回查、中文分词评分、GitHub 智能推断与种子质量。"""
+    from core import database as db, fetcher, forgetting, planner
+
+    # 1. 验证复习积压预测消除 N+1：预测 14 天仅查询 1 次知识点表。
+    with patch.object(forgetting, 'get_knowledge_nodes_lz', wraps=forgetting.get_knowledge_nodes_lz) as spy_nodes:
+        fc14 = forgetting.get_review_forecast_lz(days=14, db_path=db_path)
+        assert len(fc14) == 14 and spy_nodes.call_count == 1
+
+    # 2. 验证全科统计复用同一事务快照，不二次打开数据库调用 get_due_review_nodes_lz。
+    with patch.object(forgetting, 'get_due_review_nodes_lz', side_effect=AssertionError('应使用事务内快照')):
+        snap = db.get_global_study_stats_lz(db_path=db_path)
+        assert snap['total_nodes'] >= 21 and any(row['due_count'] > 0 for row in snap['per_subject'])
+
+    # 3. 验证按 URL 精准回查、标签关键词检索与测验历史附带学科字段。
+    seed_rows = db.get_resources_lz(db_path=db_path)
+    by_url = db.get_resources_by_urls_lz([seed_rows[0]['url'], 'https://not-exists.invalid'], db_path=db_path)
+    assert list(by_url) == [seed_rows[0]['url']]
+    assert db.get_resources_by_urls_lz([], db_path=db_path) == {}
+    assert db.get_resources_lz(keyword='Transformer', db_path=db_path)
+    hist = db.get_quiz_history_lz(db_path=db_path)
+    assert hist and all(row.get('subject') for row in hist)
+
+    # 4. 验证中英文分词评分与 GitHub 采集智能难度推断。
+    zh_score = fetcher.score_resource_quality_lz(
+        {'title': '动态规划经典背包题解', 'description': '系统讲解动态规划与状态转移', 'stars': 100},
+        '动态规划算法',
+    )
+    assert zh_score > 15
+    adv_raw = {
+        'name': 'kernel-lab',
+        'full_name': 'demo/kernel-lab',
+        'html_url': 'https://github.com/demo/kernel-lab',
+        'description': '高级操作系统内核源码实战项目',
+        'stargazers_count': 200,
+        'topics': ['os'],
+        'pushed_at': '2026-12-01T00:00:00Z',
+    }
+    resp = Mock(status_code=200)
+    resp.json.return_value = {'items': [adv_raw]}
+    with patch.object(fetcher.requests, 'get', return_value=resp):
+        live = fetcher.fetch_live_lz('操作系统内核', 5, '', db_path, subject='操作系统')
+        assert live['source_mode'] == 'live'
+        adv_item = next(item for item in live['items'] if item['url'] == adv_raw['html_url'])
+        assert adv_item['difficulty'] == 'advanced' and {'os', 'project', 'practice'} <= set(adv_item['tags'])
+
+    # 5. 验证种子缓存浅拷贝隔离与 42 条种子无模板化简介。
+    first_seed = fetcher.load_seed_resources_lz()
+    first_seed[0]['title'] = '已污染标题'
+    second_seed = fetcher.load_seed_resources_lz()
+    assert len(second_seed) == 42 and second_seed[0]['title'] != '已污染标题'
+    assert all('用于系统学习与动手练习' not in row['description'] for row in second_seed)
+
+    # 6. 验证关键路径浮点舍入消除 IEEE-754 尾数误差。
+    fp_graph = [
+        {'name': 'N1', 'estimated_hours': 0.1, 'prerequisites': []},
+        {'name': 'N2', 'estimated_hours': 0.2, 'prerequisites': ['N1']},
+    ]
+    assert planner.calc_critical_path_lz(fp_graph)['total_hours'] == 0.3
 
 
 if __name__ == '__main__':

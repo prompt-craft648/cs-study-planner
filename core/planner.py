@@ -1,5 +1,6 @@
 """前置依赖排序与按日学时预算进行的动态排程。"""
 
+from collections import deque
 import sqlite3
 from datetime import timedelta
 
@@ -47,16 +48,28 @@ def build_plan_lz(subject, daily_hours, start_date, db_path, trigger_reason, exa
         due = get_due_review_nodes_lz(subject, start.isoformat(), db_path)
         by_name = {node['name']: node for node in nodes}
         weak = {node['name'] for node in nodes if node['status'] == 'weak'}
+        # 使用 O(V+E) BFS 计算薄弱节点的全部祖先（前置基础）与全部后继（受阻节点）。
         foundations = set(weak)
-        for _ in nodes:
-            for name in list(foundations):
-                foundations.update(dep for dep in by_name[name]['prerequisites'] if dep in by_name)
+        ancestor_queue = deque(weak)
+        while ancestor_queue:
+            current_name = ancestor_queue.popleft()
+            for dep in by_name[current_name]['prerequisites']:
+                if dep in by_name and dep not in foundations:
+                    foundations.add(dep)
+                    ancestor_queue.append(dep)
+        children = {name: [] for name in by_name}
+        for node in nodes:
+            for dep in node['prerequisites']:
+                if dep in children:
+                    children[dep].append(node['name'])
         blocked = set(weak)
-        # 计算薄弱节点的全部后继，确保间接依赖也不会在补弱之前开学。
-        for _ in nodes:
-            for node in nodes:
-                if set(node['prerequisites']) & blocked:
-                    blocked.add(node['name'])
+        descendant_queue = deque(weak)
+        while descendant_queue:
+            current_name = descendant_queue.popleft()
+            for child in children.get(current_name, ()):
+                if child not in blocked:
+                    blocked.add(child)
+                    descendant_queue.append(child)
         jobs = []
         for node in due:
             if node['name'] not in weak:
@@ -111,16 +124,25 @@ def build_plan_lz(subject, daily_hours, start_date, db_path, trigger_reason, exa
                     if available < 1e-8:
                         cursor_date += timedelta(days=1)
                         continue
-                    allocated = min(remaining, available)
+                    allocated = round(min(remaining, available), 4)
                     values = (subject, node['id'], node['name'], stamp, task_type, allocated,
                               priority, 0, reason + f'；触发：{trigger_reason}')
-                    result = connection.execute('INSERT INTO daily_tasks '
+                    result = connection.execute(
+                        'INSERT INTO daily_tasks '
                         '(subject,node_id,node_name,plan_date,task_type,allocated_hours,priority,completed,reason) '
-                        'VALUES (?,?,?,?,?,?,?,?,?)', values)
-                    tasks.append(dict(zip(('subject','node_id','node_name','plan_date','task_type',
-                                           'allocated_hours','priority','completed','reason'), values), id=result.lastrowid))
-                    used[stamp] = used.get(stamp, 0) + allocated
-                    remaining -= allocated
+                        'VALUES (?,?,?,?,?,?,?,?,?)',
+                        values,
+                    )
+                    tasks.append(dict(
+                        zip(
+                            ('subject', 'node_id', 'node_name', 'plan_date', 'task_type',
+                             'allocated_hours', 'priority', 'completed', 'reason'),
+                            values,
+                        ),
+                        id=result.lastrowid,
+                    ))
+                    used[stamp] = round(used.get(stamp, 0) + allocated, 4)
+                    remaining = round(remaining - allocated, 4)
                 finish[node['name']] = cursor_date
         if deadline is not None and tasks:
             last = max(parse_today_lz(task['plan_date']) for task in tasks)
@@ -174,13 +196,23 @@ def batch_mark_tasks_done_lz(task_ids, completed=True, db_path=DEFAULT_DB, promo
         if not isinstance(task_ids, (list, tuple, set)) or type(completed) is not bool or type(promote_pending) is not bool:
             return 0
         ids = {value for value in task_ids if type(value) is int and value > 0}
+        if not ids:
+            return 0
         connection = connect_lz(db_path)
         count = 0
         with connection:
+            connection.execute('BEGIN IMMEDIATE')
             for task_id in ids:
-                count += connection.execute('UPDATE daily_tasks SET completed=? WHERE id=?', (int(completed),task_id)).rowcount
+                count += connection.execute(
+                    'UPDATE daily_tasks SET completed=? WHERE id=?',
+                    (int(completed), task_id),
+                ).rowcount
                 if completed and promote_pending:
-                    connection.execute("UPDATE knowledge_nodes SET status='learning' WHERE status='pending' AND id=(SELECT node_id FROM daily_tasks WHERE id=?)",(task_id,))
+                    connection.execute(
+                        "UPDATE knowledge_nodes SET status='learning' "
+                        "WHERE status='pending' AND id=(SELECT node_id FROM daily_tasks WHERE id=?)",
+                        (task_id,),
+                    )
         return count
     except (sqlite3.Error, OSError, TypeError, ValueError):
         return 0
@@ -200,8 +232,11 @@ def get_overdue_tasks_lz(subject='', today='', db_path=DEFAULT_DB):
         if subject:
             query += ' AND subject=?'
             args.append(subject)
-        return [dict(row) for row in connection.execute(query+' ORDER BY plan_date,priority,id',args)]
-    except (sqlite3.Error,OSError,TypeError,ValueError):
+        return [
+            dict(row)
+            for row in connection.execute(query + ' ORDER BY plan_date, priority, id', args)
+        ]
+    except (sqlite3.Error, OSError, TypeError, ValueError):
         return []
     finally:
         if connection is not None:
@@ -210,32 +245,41 @@ def get_overdue_tasks_lz(subject='', today='', db_path=DEFAULT_DB):
 
 def calc_critical_path_lz(nodes):
     """以 Kahn 拓扑序和动态规划求 DAG 最长累计学时路径；不是单人总学时预算。"""
-    empty = {'total_hours':0.0,'path':[],'has_cycle':False}
-    if not isinstance(nodes,list) or not nodes:
+    empty = {'total_hours': 0.0, 'path': [], 'has_cycle': False}
+    if not isinstance(nodes, list) or not nodes:
         return empty
     graph = {}
     for node in nodes:
-        if (not isinstance(node,dict) or not isinstance(node.get('name'),str) or not node['name'].strip()
-                or node['name'] in graph or not validate_number_lz(node.get('estimated_hours'),0)
-                or not isinstance(node.get('prerequisites',[]),list)
-                or not all(isinstance(dep,str) for dep in node.get('prerequisites',[]))):
+        if (
+            not isinstance(node, dict)
+            or not isinstance(node.get('name'), str)
+            or not node['name'].strip()
+            or node['name'] in graph
+            or not validate_number_lz(node.get('estimated_hours'), 0)
+            or not isinstance(node.get('prerequisites', []), list)
+            or not all(isinstance(dep, str) for dep in node.get('prerequisites', []))
+        ):
             return empty
         graph[node['name']] = node
-    if any(dep not in graph for node in nodes for dep in node.get('prerequisites',[])):
+    if any(dep not in graph for node in nodes for dep in node.get('prerequisites', [])):
         return empty
-    pending = {name:set(node.get('prerequisites',[])) for name,node in graph.items()}
+    pending = {name: set(node.get('prerequisites', [])) for name, node in graph.items()}
     best, paths = {}, {}
     while pending:
-        ready = [name for name,deps in pending.items() if not deps]
+        ready = [name for name, deps in pending.items() if not deps]
         if not ready:
-            return dict(empty,has_cycle=True)
+            return dict(empty, has_cycle=True)
         for name in ready:
-            deps = graph[name].get('prerequisites',[])
-            parent = max(deps,key=best.get) if deps else None
+            deps = graph[name].get('prerequisites', [])
+            parent = max(deps, key=best.get) if deps else None
             best[name] = graph[name]['estimated_hours'] + (best[parent] if parent else 0)
-            paths[name] = (paths[parent] if parent else [])+[name]
+            paths[name] = (paths[parent] if parent else []) + [name]
             del pending[name]
         for deps in pending.values():
             deps.difference_update(ready)
-    end = max(best,key=best.get)
-    return {'total_hours':float(best[end]),'path':paths[end],'has_cycle':False}
+    end = max(best, key=best.get)
+    return {
+        'total_hours': round(float(best[end]), 2),
+        'path': paths[end],
+        'has_cycle': False,
+    }

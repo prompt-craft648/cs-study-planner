@@ -299,6 +299,9 @@ def render_resources_browser_fragment_zyh(
     pending_kw = st.session_state.pop("pending_res_kw", None)
     if isinstance(pending_kw, str):
         st.session_state["res_kw_input"] = pending_kw
+    pending_scope = st.session_state.pop("pending_res_scope", None)
+    if pending_scope in ("当前学科", "全部资源库"):
+        st.session_state["res_scope_filter"] = pending_scope
 
     with st.container(border=True):
         s_form_col, imp_btn_col = st.columns([4.8, 1.2], vertical_alignment="bottom")
@@ -338,12 +341,18 @@ def render_resources_browser_fragment_zyh(
             key="res_hot_topic_pills",
         )
         if picked_hot and picked_hot != st.session_state.get("_last_res_hot_pill"):
+            if not st.session_state.get("_last_res_hot_pill"):
+                st.session_state["_prev_res_scope_before_hot"] = st.session_state.get("res_scope_filter", "当前学科")
             st.session_state["_last_res_hot_pill"] = picked_hot
             st.session_state["pending_res_kw"] = picked_hot
-            st.session_state["res_scope_filter"] = "全部资源库"
+            st.session_state["pending_res_scope"] = "全部资源库"
             st.rerun()
         elif not picked_hot and st.session_state.get("_last_res_hot_pill"):
             st.session_state["_last_res_hot_pill"] = None
+            st.session_state["pending_res_kw"] = ""
+            st.session_state["pending_res_scope"] = st.session_state.pop("_prev_res_scope_before_hot", "当前学科")
+            st.session_state.pop("last_search_pack", None)
+            st.rerun()
 
         f0, f1, f2, f3, f4 = st.columns(5, gap="small")
         with f0:

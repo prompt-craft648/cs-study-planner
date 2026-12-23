@@ -17,6 +17,7 @@ from services.ai_helper import (
     get_ai_provider_presets_zyh,
     load_env_config_zyh,
     mask_secret_zyh,
+    save_env_config_zyh,
     test_ai_connection_zyh,
 )
 from services.data_bridge import (
@@ -293,7 +294,8 @@ def render_reset_db_fragment_zyh() -> None:
 
 @st.fragment
 def render_ai_config_fragment_zyh(env_cfg: dict[str, str]) -> None:
-    """局部刷新片段：提供 5 大主流大模型服务商一键预设、脱敏保存与 API 连通测试。"""
+    """局部刷新片段：提供 5 大主流大模型服务商一键预设、本地 .env 持久化脱敏保存与 API 连通测试。"""
+    env_cfg = load_env_config_zyh()
     with st.container(border=True):
         st.markdown("##### :material/smart_toy: AI 模型服务设置")
         env_key_raw = env_cfg.get("AI_API_KEY", "")
@@ -304,6 +306,10 @@ def render_ai_config_fragment_zyh(env_cfg: dict[str, str]) -> None:
             st.badge(f"已从本地配置文件安全加载（{mask_secret_zyh(env_key_raw)}）", icon=":material/verified_user:", color="green")
         else:
             st.badge("未配置密钥（自动使用本地专业题库与离线教练）", icon=":material/cloud_off:", color="orange")
+
+        saved_notice = st.session_state.pop("_ai_cfg_saved_notice", None)
+        if saved_notice:
+            st.success(saved_notice, icon=":material/check_circle:")
 
         presets = get_ai_provider_presets_zyh()
         picked_provider = st.pills(
@@ -325,7 +331,7 @@ def render_ai_config_fragment_zyh(env_cfg: dict[str, str]) -> None:
         if picked_provider and picked_provider in presets:
             st.caption(f"预设说明：{presets[picked_provider]['hint']}")
         else:
-            st.caption("密钥仅在服务端使用，不向浏览器明文回显；点击上方服务商可一键填入接口地址与模型名。")
+            st.caption("点击保存将持久化写入本机 .env（不入 Git、不向浏览器明文回显），下次打开自动生效。")
 
         st.session_state.setdefault(
             "ai_cfg_base_url_input",
@@ -338,10 +344,10 @@ def render_ai_config_fragment_zyh(env_cfg: dict[str, str]) -> None:
 
         with st.form("ai_config_form"):
             api_key_input = st.text_input(
-                "API 密钥（临时覆盖，可选）",
+                "API 密钥（留空沿用已保存密钥）",
                 value="",
                 type="password",
-                placeholder="留空沿用本地配置；需要临时更换再填写",
+                placeholder="输入新密钥点击保存即可持久生效；留空沿用已保存密钥",
             )
             base_url = st.text_input(
                 "接口地址（Base URL）",
@@ -356,16 +362,32 @@ def render_ai_config_fragment_zyh(env_cfg: dict[str, str]) -> None:
             test_clicked = c_test.form_submit_button("测试连接", icon=":material/wifi_tethering:", width="stretch")
 
             if save_clicked or test_clicked:
-                if api_key_input.strip():
-                    st.session_state["ai_api_key"] = api_key_input.strip()
-                st.session_state["ai_base_url"] = base_url.strip()
-                st.session_state["ai_model"] = model_name.strip()
-                effective_test_key = api_key_input.strip() or st.session_state.get("ai_api_key", "")
+                typed_key = api_key_input.strip()
+                clean_url = base_url.strip()
+                clean_model = model_name.strip()
+                st.session_state["ai_base_url"] = clean_url
+                st.session_state["ai_model"] = clean_model
+                effective_test_key = typed_key or st.session_state.get("ai_api_key", "") or env_key_raw
                 if save_clicked:
-                    st.success("设置已保存！（密钥框留空时继续安全沿用本地配置）", icon=":material/check_circle:")
+                    persisted = save_env_config_zyh(
+                        api_key=typed_key,
+                        base_url=clean_url,
+                        model=clean_model,
+                    )
+                    if persisted:
+                        st.session_state.pop("ai_api_key", None)
+                        st.session_state["_ai_cfg_saved_notice"] = (
+                            "设置已持久化保存到本地 .env（下次打开自动加载，密钥脱敏不外显）！"
+                        )
+                        st.toast("AI 设置已保存到本地 .env！", icon=":material/check_circle:")
+                        st.rerun()
+                    else:
+                        if typed_key:
+                            st.session_state["ai_api_key"] = typed_key
+                        st.warning("写入本地 .env 失败，已仅在当前会话临时生效。", icon=":material/warning:")
                 if test_clicked:
                     with st.spinner("正在验证 API 连通性..."):
-                        test_res = test_ai_connection_zyh(effective_test_key, base_url.strip(), model_name.strip())
+                        test_res = test_ai_connection_zyh(effective_test_key, clean_url, clean_model)
                     if test_res.get("ok"):
                         st.success(test_res.get("message", "连接成功"), icon=":material/check_circle:")
                     else:

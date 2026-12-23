@@ -74,6 +74,68 @@ def load_env_config_zyh(env_path: str = DEFAULT_ENV_PATH) -> dict[str, str]:
     return config
 
 
+def save_env_config_zyh(
+    api_key: str = "",
+    base_url: str = "",
+    model: str = "",
+    env_path: str = DEFAULT_ENV_PATH,
+) -> bool:
+    """将 AI 模型配置持久化写入本地 .env 文件（仅更新非空字段，保留注释与其他 Token）。"""
+    updates: dict[str, str] = {}
+    for env_key, raw_val in (
+        ("AI_API_KEY", api_key),
+        ("AI_BASE_URL", base_url),
+        ("AI_MODEL", model),
+    ):
+        if isinstance(raw_val, str):
+            cleaned = raw_val.replace("\r", "").replace("\n", "").strip()
+            if cleaned:
+                updates[env_key] = cleaned
+    if not updates or not env_path:
+        return False
+
+    try:
+        existing_lines: list[str] = []
+        if os.path.isfile(env_path):
+            with open(env_path, "r", encoding="utf-8-sig") as stream:
+                existing_lines = stream.read().splitlines()
+
+        written_keys: set[str] = set()
+        new_lines: list[str] = []
+        for line in existing_lines:
+            stripped = line.strip()
+            if stripped and not stripped.startswith("#") and "=" in stripped:
+                k = stripped.split("=", 1)[0].strip()
+                if k in updates:
+                    if k not in written_keys:
+                        new_lines.append(f"{k}={updates[k]}")
+                        written_keys.add(k)
+                    continue
+            new_lines.append(line)
+
+        for k, v in updates.items():
+            if k not in written_keys:
+                new_lines.append(f"{k}={v}")
+
+        parent_dir = os.path.dirname(os.path.abspath(env_path))
+        if parent_dir:
+            os.makedirs(parent_dir, exist_ok=True)
+        tmp_path = f"{env_path}.tmp"
+        with open(tmp_path, "w", encoding="utf-8") as stream:
+            stream.write("\n".join(new_lines) + "\n")
+        os.replace(tmp_path, env_path)
+
+        _ENV_CACHE.clear()
+        if os.path.abspath(env_path) == os.path.abspath(DEFAULT_ENV_PATH):
+            for k, v in updates.items():
+                if k in os.environ:
+                    os.environ[k] = v
+        return True
+    except OSError as exc:
+        LOGGER.warning("写入 .env 配置文件失败: %s", exc)
+        return False
+
+
 def extract_json_block_zyh(raw_text: str) -> Any:
     """从大模型返回文本中安全提取 JSON 对象或数组。"""
     if not isinstance(raw_text, str) or not raw_text.strip():

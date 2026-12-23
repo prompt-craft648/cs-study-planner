@@ -39,7 +39,9 @@ from services.ai_helper import (
     generate_readme_guide_zyh,
     get_ai_provider_presets_zyh,
     get_roadmap_presets_zyh,
+    load_env_config_zyh,
     mask_secret_zyh,
+    save_env_config_zyh,
     shuffle_quiz_options_zyh,
     stream_ai_tutor_reply_zyh,
     test_ai_connection_zyh,
@@ -127,6 +129,27 @@ def test_offline_and_timeout_stress_zyh(tmp_db: str) -> None:
     assert mask_secret_zyh("") == "未配置"
     assert mask_secret_zyh("abcdef1234567890") == "****7890"
     assert "abcdef" not in mask_secret_zyh("abcdef1234567890")
+
+    # 校验 .env 持久化写入（保留注释与其他 Token、留空不覆盖旧密钥）
+    tmp_env_path = os.path.join(os.path.dirname(tmp_db), ".env.test")
+    with open(tmp_env_path, "w", encoding="utf-8") as f_env:
+        f_env.write("# 测试注释\nGITHUB_TOKEN=gh_keep_me\n")
+    with patch.dict(os.environ, {"AI_API_KEY": "", "AI_BASE_URL": "", "AI_MODEL": "", "GITHUB_TOKEN": ""}, clear=False):
+        assert save_env_config_zyh(
+            api_key="demo-key-9988",
+            base_url="https://api.deepseek.com/v1",
+            model="deepseek-chat",
+            env_path=tmp_env_path,
+        ) is True
+        cfg1 = load_env_config_zyh(tmp_env_path)
+        assert cfg1["AI_API_KEY"] == "demo-key-9988"
+        assert cfg1["AI_BASE_URL"] == "https://api.deepseek.com/v1"
+        assert cfg1["AI_MODEL"] == "deepseek-chat"
+        assert cfg1["GITHUB_TOKEN"] == "gh_keep_me"
+        # 仅改模型名、留空密钥时必须保留原密钥
+        assert save_env_config_zyh(api_key="", base_url="", model="glm-4-flash", env_path=tmp_env_path) is True
+        cfg2 = load_env_config_zyh(tmp_env_path)
+        assert cfg2["AI_API_KEY"] == "demo-key-9988" and cfg2["AI_MODEL"] == "glm-4-flash"
 
     bank = get_node_question_bank_zyh()
     assert len(bank) == 33, f"专业题库应覆盖 5 学科共 33 个核心节点，实际 {len(bank)}"

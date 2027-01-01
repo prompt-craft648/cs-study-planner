@@ -1,0 +1,68 @@
+# CS-Planner —— 现代学术工科学习工作台浅色主题
+# 采用 Notion × Linear 清透护眼学术风（#F8FAFC 画布 + #FFFFFF 纯白卡片 + #2563EB 工程钴蓝）
+# 适合长时间刷题阅读与明亮教室投影答辩；纯本地字体族，零外链依赖，断网秒开
+
+[client]
+toolbarMode = "minimal"
+
+[theme]
+base = "light"
+showSidebarBorder = true
+showWidgetBorder = true
+baseRadius = "12px"
+buttonRadius = "9px"
+font = "sans-serif"
+headingFont = "sans-serif"
+codeFont = "monospace"
+baseFontSize = 14
+baseFontWeight = 400
+codeFontSize = "13px"
+headingFontSizes = ["26px", "20px", "16px", "15px", "14px", "13px"]
+headingFontWeights = [700, 700, 600, 600, 600, 500]
+metricValueFontSize = "26px"
+metricValueFontWeight = 700
+linkUnderline = false
+paddingTop = "0.8rem"
+paddingBottom = "2rem"
+
+primaryColor = "#2563EB"
+backgroundColor = "#F8FAFC"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#0F172A"
+linkColor = "#2563EB"
+borderColor = "#E2E8F0"
+codeBackgroundColor = "#EFF6FF"
+codeTextColor = "#1D4ED8"
+
+greenColor = "#059669"
+redColor = "#DC2626"
+yellowColor = "#D97706"
+orangeColor = "#EA580C"
+blueColor = "#2563EB"
+violetColor = "#7C3AED"
+grayColor = "#64748B"
+
+chartCategoricalColors = [
+    "#2563EB",
+    "#059669",
+    "#DC2626",
+    "#D97706",
+    "#7C3AED",
+    "#0891B2",
+    "#64748B",
+]
+dataframeBorderColor = "#E2E8F0"
+dataframeHeaderBackgroundColor = "#F1F5F9"
+dataframeHeaderTextColor = "#0F172A"
+
+[theme.sidebar]
+backgroundColor = "#F1F5F9"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#0F172A"
+borderColor = "#E2E8F0"
+primaryColor = "#2563EB"
+linkColor = "#2563EB"
+codeBackgroundColor = "#E2E8F0"
+codeTextColor = "#1D4ED8"
+paddingTop = "0.9rem"
+paddingBottom = "1.5rem"
